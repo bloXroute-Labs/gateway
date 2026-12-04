@@ -2,10 +2,7 @@ package grpc
 
 import (
 	"context"
-	"encoding/base64"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -21,7 +18,6 @@ import (
 	"github.com/bloXroute-Labs/gateway/v2/bxmessage"
 	"github.com/bloXroute-Labs/gateway/v2/connections"
 	pb "github.com/bloXroute-Labs/gateway/v2/protobuf"
-	bxrpc "github.com/bloXroute-Labs/gateway/v2/rpc"
 	"github.com/bloXroute-Labs/gateway/v2/services"
 	"github.com/bloXroute-Labs/gateway/v2/services/account"
 	"github.com/bloXroute-Labs/gateway/v2/types"
@@ -30,10 +26,6 @@ import (
 
 const bdn = "BDN"
 
-var (
-	errMissingAuthHeader        = errors.New("auth header is missing")
-	errInternalGwRequiredHeader = errors.New("could not connect to internal gateway without auth header")
-)
 
 // server implementation of GatewayServer
 type server struct {
@@ -47,6 +39,7 @@ type server struct {
 type grpcParams struct {
 	node                           connections.BxListener
 	sdn                            sdnsdk.SDNHTTP
+	nodeType                       bxtypes.NodeType
 	accService                     account.Accounter
 	bridge                         blockchain.Bridge
 	blockchainPeers                []types.NodeEndpoint
@@ -74,10 +67,9 @@ func newServer(gatewayGrpcParams grpcParams, serverAccountID bxtypes.AccountID) 
 
 // DisconnectInboundPeer disconnect inbound peer from gateway
 func (g *server) DisconnectInboundPeer(ctx context.Context, req *pb.DisconnectInboundPeerRequest) (*pb.DisconnectInboundPeerReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
+	_, err := g.validateAuthHeader(ctx, req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
+		return nil, authRPCError(err, codes.PermissionDenied)
 	}
 
 	err = g.params.bridge.SendDisconnectEvent(types.NodeEndpoint{IP: req.PeerIp, Port: int(req.PeerPort), PublicKey: req.PublicKey})
@@ -88,24 +80,12 @@ func (g *server) DisconnectInboundPeer(ctx context.Context, req *pb.DisconnectIn
 }
 
 // TxStoreSummary returns a summary of the gateway's TxStore
-func (g *server) TxStoreSummary(ctx context.Context, req *pb.TxStoreRequest) (*pb.TxStoreReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-
+func (g *server) TxStoreSummary(context.Context, *pb.TxStoreRequest) (*pb.TxStoreReply, error) {
 	return g.params.txStore.Summarize(), nil
 }
 
 // Version return current gw version
-func (g *server) Version(ctx context.Context, req *pb.VersionRequest) (*pb.VersionReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-
+func (g *server) Version(context.Context, *pb.VersionRequest) (*pb.VersionReply, error) {
 	resp := &pb.VersionReply{
 		Version:   version.BuildVersion,
 		BuildDate: version.BuildDate,
@@ -114,14 +94,8 @@ func (g *server) Version(ctx context.Context, req *pb.VersionRequest) (*pb.Versi
 }
 
 // Status return gw status
-func (g *server) Status(ctx context.Context, req *pb.StatusRequest) (*pb.StatusResponse, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-
-	if err = g.params.bridge.SendTrustedPeerRequest(); err != nil {
+func (g *server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse, error) {
+	if err := g.params.bridge.SendTrustedPeerRequest(); err != nil {
 		g.log.Errorf("failed to send trusted peer request: %v", err)
 		return nil, err
 	}
@@ -160,7 +134,6 @@ func (g *server) Status(ctx context.Context, req *pb.StatusRequest) (*pb.StatusR
 			Continent:        nodeModel.Continent,
 			Country:          nodeModel.Country,
 			Network:          nodeModel.Network,
-			StartupParams:    strings.Join(os.Args[1:], " "),
 			GatewayPublicKey: g.params.gatewayPublicKey,
 			TrustedPeers:     trustedPeersStr,
 			P2PServers:       bchStatus.ServerAddresses,
@@ -177,13 +150,7 @@ func (g *server) Status(ctx context.Context, req *pb.StatusRequest) (*pb.StatusR
 }
 
 // Subscriptions return list of subscriptions
-func (g *server) Subscriptions(ctx context.Context, req *pb.SubscriptionsRequest) (*pb.SubscriptionsReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-
+func (g *server) Subscriptions(context.Context, *pb.SubscriptionsRequest) (*pb.SubscriptionsReply, error) {
 	subs := g.params.feedManager.GetGrpcSubscriptionReply()
 	resp := &pb.SubscriptionsReply{
 		Subscriptions: make([]*pb.Subscription, len(subs)),
@@ -208,12 +175,8 @@ func (g *server) Subscriptions(ctx context.Context, req *pb.SubscriptionsRequest
 
 // ShortIDs returns short ids for the given tx hashes
 func (g *server) ShortIDs(ctx context.Context, req *pb.ShortIDsRequest) (*pb.ShortIDsReply, error) {
-	authHeader, err := bxrpc.ReadAuthMetadata(ctx)
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-	if _, err = g.validateAuthHeader(authHeader, false, false, getPeerAddr(ctx)); err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
+	if _, err := g.validateAuthHeader(ctx, "", false); err != nil {
+		return nil, authRPCError(err, codes.PermissionDenied)
 	}
 
 	return g.shortIDs(req)
@@ -328,43 +291,16 @@ func (g *server) nodes(endpoints []*types.NodeEndpoint) map[string]*pb.NodeConnS
 	return mp
 }
 
-func (g *server) validateAuthHeader(authHeader string, isRequiredForExternalGateway, allowAccessByOtherAccounts bool, ip string) (*sdnmessage.Account, error) {
-	accountID, secretHash, err := g.accountIDAndHashFromAuthHeader(authHeader, isRequiredForExternalGateway)
-	if err != nil {
-		return nil, err
+func (g *server) validateAuthHeader(ctx context.Context, authFromRequestBody string, allowAccessByOtherAccounts bool) (sdnmessage.Account, error) {
+	owner := g.params.sdn.AccountModel()
+	if owner.AccountID == "" {
+		return sdnmessage.Account{}, account.ErrMethodNotAllowed
 	}
-
-	accountModel, err := g.params.accService.Authorize(accountID, secretHash, allowAccessByOtherAccounts, ip)
-	if err != nil {
-		return nil, err
-	}
-
-	return &accountModel, nil
+	return owner, nil
 }
 
-func (g *server) accountIDAndHashFromAuthHeader(authHeader string, isRequiredForExternalGateway bool) (accountID bxtypes.AccountID, secretHash string, err error) {
-	if authHeader == "" {
-		if isRequiredForExternalGateway {
-			err = errMissingAuthHeader
-			return
-		}
-		if g.params.sdn.AccountModel().AccountID == bxtypes.BloxrouteAccountID {
-			err = errInternalGwRequiredHeader
-			return
-		}
-		authHeader = g.getHeaderFromGateway()
-	}
-
-	accountID, secretHash, err = sdnsdk.GetAccountIDSecretHashFromHeader(authHeader)
-
-	return
-}
-
-func (g *server) getHeaderFromGateway() string {
-	accountID := g.params.sdn.AccountModel().AccountID
-	secretHash := g.params.sdn.AccountModel().SecretHash
-	accountIDAndHash := fmt.Sprintf("%s:%s", accountID, secretHash)
-	return base64.StdEncoding.EncodeToString([]byte(accountIDAndHash))
+func authRPCError(err error, fallback codes.Code) error {
+	return status.Error(fallback, err.Error())
 }
 
 func (g *server) notify(notification types.Notification) {

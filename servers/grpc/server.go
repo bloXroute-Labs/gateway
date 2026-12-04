@@ -11,8 +11,10 @@ import (
 
 	"github.com/bloXroute-Labs/bxcommon-go/v2/auth"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
 
 	log "github.com/bloXroute-Labs/bxcommon-go/v2/logger"
 	"github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk"
@@ -95,6 +97,7 @@ func NewGRPCServer(
 	params := grpcParams{
 		node:                           node,
 		sdn:                            sdn,
+		nodeType:                       config.NodeType,
 		accService:                     accService,
 		bridge:                         bridge,
 		blockchainPeers:                blockchainPeers,
@@ -135,7 +138,6 @@ func (gs *Server) Run() error {
 	serverOptions := []grpc.ServerOption{
 		grpc.WriteBufferSize(bufferSize),
 		grpc.InitialConnWindowSize(windowSize),
-		grpc.UnaryInterceptor(gs.authenticate),
 		grpc.ChainUnaryInterceptor(gs.authenticate, gs.reqSDKStats),
 	}
 	gs.mu.Lock()
@@ -168,7 +170,17 @@ func (gs *Server) Shutdown() {
 	}
 }
 
-func (gs *Server) authenticate(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+func (gs *Server) authenticate(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	switch info.FullMethod {
+	case pb.Gateway_Status_FullMethodName, pb.Gateway_Peers_FullMethodName,
+		pb.Gateway_Subscriptions_FullMethodName, pb.Gateway_TxStoreSummary_FullMethodName,
+		pb.Gateway_Version_FullMethodName:
+		if !isLoopbackPeer(ctx) {
+			return nil, status.Error(codes.PermissionDenied, "gateway diagnostics require a loopback connection")
+		}
+		return handler(ctx, req)
+	}
+
 	if gs.encodedAuth != "" {
 		auth, err := rpc.ReadAuthMetadata(ctx)
 		if err != nil {
@@ -180,6 +192,15 @@ func (gs *Server) authenticate(ctx context.Context, req interface{}, _ *grpc.Una
 		}
 	}
 	return handler(ctx, req)
+}
+
+func isLoopbackPeer(ctx context.Context) bool {
+	p, ok := peer.FromContext(ctx)
+	if !ok || p == nil {
+		return false
+	}
+	addr, ok := p.Addr.(*net.TCPAddr)
+	return ok && addr != nil && addr.IP.IsLoopback()
 }
 
 func (gs *Server) reqSDKStats(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
@@ -226,15 +247,6 @@ func getPeerAddr(ctx context.Context) string {
 	return peerAddress
 }
 
-func retrieveAuthHeader(ctx context.Context, authFromRequestBody string) string {
-	authHeader, err := rpc.ReadAuthMetadata(ctx)
-	if err == nil {
-		return authHeader
-	}
-
-	// deprecated
-	return authFromRequestBody
-}
 
 func retrieveOriginalSenderAccountID(ctx context.Context, accountModel *sdnmessage.Account) (*bxtypes.AccountID, error) {
 	accountID := accountModel.AccountID

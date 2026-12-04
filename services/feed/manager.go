@@ -32,6 +32,7 @@ const (
 	logSubscriptionInterval       = 2 * time.Hour
 	logSubscriptionInitialDelay   = time.Minute
 	subscriptionsSnapshotInterval = 5 * time.Minute
+	filterLogFieldMaxLength       = 100
 )
 
 // fanOutShardQueueSize is the depth of a single fan-out shard queue. It only has to smooth out
@@ -106,7 +107,8 @@ func NewManager(sdn sdnsdk.SDNHTTP,
 	fanOutWorkers int,
 ) *Manager {
 	logger := log.WithFields(log.Fields{
-		"component": "feedManager",
+		"component":          "feedManager",
+		"blockchain_network": bxtypes.NetworkNumToBlockchainNetwork[blockchainNum],
 	})
 
 	feeds := make(map[bxtypes.FeedType]chan types.Notification, len(feedTypes))
@@ -171,8 +173,7 @@ func (f *Manager) Start(ctx context.Context) {
 	}
 
 	wg := sync.WaitGroup{}
-	// the 4 loops below, the feed channel depth sampler, one consumer per dedicated per-feed-type
-	// channel, and one worker per fan-out shard
+	// Count the base loops, dedicated feed consumers, and fan-out shards.
 	wg.Add(5 + len(f.feeds) + shardCount)
 
 	go func() {
@@ -328,12 +329,19 @@ func (f *Manager) Subscribe(feedName bxtypes.FeedType, feedConnectionType bxtype
 	f.addToShard(id, clientSubscription)
 	f.lock.Unlock()
 
+	var logFilterVal string
+	if len(ro.Filters) > filterLogFieldMaxLength {
+		logFilterVal = ro.Filters[:filterLogFieldMaxLength] + "..."
+	} else {
+		logFilterVal = ro.Filters
+	}
+
 	f.log.WithFields(log.Fields{
 		"account_id":     ci.AccountID,
 		"feed_name":      feedName,
 		"remote_address": ci.RemoteAddress,
 		"includes":       ro.Includes,
-		"filters":        ro.Filters,
+		"filters":        logFilterVal,
 	}).Info("subscribing to feed")
 
 	handlingInfo := ClientSubscriptionHandlingInfo{
@@ -669,6 +677,9 @@ func (f *Manager) midnightCleanup(ctx context.Context) {
 			f.log.Infof("midnight cleanup stopped for network %v", f.networkNum)
 			return
 		case <-dailyTicker.C:
+			if f.sdn.NodeModel().NodeType == bxtypes.ExternalGateway.String() {
+				return
+			}
 			timeNow := time.Now()
 			// checks every 24 hours for all existing user subscription, if account expired close the subscription.
 			if firstDailyCheckTriggered {

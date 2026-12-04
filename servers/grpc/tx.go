@@ -35,13 +35,12 @@ var validTxReceiptParams = []string{
 
 // BlxrTx submit blxr tx
 func (g *server) BlxrTx(ctx context.Context, req *pb.BlxrTxRequest) (*pb.BlxrTxReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	accountModel, err := g.validateAuthHeader(authHeader, true, false, getPeerAddr(ctx))
+	accountModel, err := g.validateAuthHeader(ctx, req.GetAuthHeader(), false) //nolint:staticcheck
 	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
+		return nil, authRPCError(err, codes.PermissionDenied)
 	}
 
-	accountID, err := retrieveOriginalSenderAccountID(ctx, accountModel)
+	accountID, err := retrieveOriginalSenderAccountID(ctx, &accountModel)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -62,10 +61,9 @@ func (g *server) BlxrTx(ctx context.Context, req *pb.BlxrTxRequest) (*pb.BlxrTxR
 
 // BlxrBatchTX submit batch blxr txs
 func (g *server) BlxrBatchTX(ctx context.Context, req *pb.BlxrBatchTXRequest) (*pb.BlxrBatchTXReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	accountModel, err := g.validateAuthHeader(authHeader, true, false, getPeerAddr(ctx))
+	accountModel, err := g.validateAuthHeader(ctx, req.GetAuthHeader(), false) //nolint:staticcheck
 	if err != nil {
-		return nil, err
+		return nil, authRPCError(err, codes.Unknown)
 	}
 
 	startTime := time.Now()
@@ -80,7 +78,7 @@ func (g *server) BlxrBatchTX(ctx context.Context, req *pb.BlxrBatchTXRequest) (*
 		return &pb.BlxrBatchTXReply{TxErrors: txErrors}, nil
 	}
 
-	accountID, err := retrieveOriginalSenderAccountID(ctx, accountModel)
+	accountID, err := retrieveOriginalSenderAccountID(ctx, &accountModel)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -116,48 +114,42 @@ func (g *server) BlxrBatchTX(ctx context.Context, req *pb.BlxrBatchTXRequest) (*
 
 // NewTxs subscribe to new txs feed
 func (g *server) NewTxs(req *pb.TxsRequest, stream pb.Gateway_NewTxsServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
 
-	return g.handleTransactions(req, stream, bxtypes.NewTxsFeed, *accountModel)
+	return g.handleTransactions(req, stream, bxtypes.NewTxsFeed, accountModel)
 }
 
 // PendingTxs subscribe to pending txs feed
 func (g *server) PendingTxs(req *pb.TxsRequest, stream pb.Gateway_PendingTxsServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
 
-	return g.handleTransactions(req, stream, bxtypes.PendingTxsFeed, *accountModel)
+	return g.handleTransactions(req, stream, bxtypes.PendingTxsFeed, accountModel)
 }
 
 // TxReceipts handler for stream of all transaction receipts in each newly mined block
 func (g *server) TxReceipts(req *pb.TxReceiptsRequest, stream pb.Gateway_TxReceiptsServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
 	// This feed is only available on customer GWs, not cloud service ESE GWs
-	if accountModel.AccountID != g.serverAccountID {
-		err = fmt.Errorf("TxReceipts feed is not available via cloud services. Feed is only supported on gateways")
-		return status.Error(codes.PermissionDenied, err.Error())
+	if g.params.nodeType == bxtypes.InternalGateway && accountModel.AccountID != g.serverAccountID {
+		return status.Error(codes.PermissionDenied, "TxReceipts feed is not available via cloud services. Feed is only supported on gateways")
 	}
-
-	return g.txReceipts(req, stream, *accountModel)
+	return g.txReceipts(req, stream, accountModel)
 }
 
 // TxsFromShortIDs txs from short ids
 func (g *server) TxsFromShortIDs(ctx context.Context, req *pb.ShortIDListRequest) (*pb.TxListReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-	_, err := g.validateAuthHeader(authHeader, false, false, getPeerAddr(ctx))
+	_, err := g.validateAuthHeader(ctx, req.GetAuthHeader(), false) //nolint:staticcheck
 	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
+		return nil, authRPCError(err, codes.PermissionDenied)
 	}
 
 	shortIDs := req.GetShortIDs()

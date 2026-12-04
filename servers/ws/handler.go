@@ -8,7 +8,6 @@ import (
 	"time"
 
 	log "github.com/bloXroute-Labs/bxcommon-go/v2/logger"
-	"github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk"
 	sdnmessage "github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk/message"
 	bxtypes "github.com/bloXroute-Labs/bxcommon-go/v2/types"
 
@@ -28,7 +27,6 @@ var (
 )
 
 type handlerObj struct {
-	sdn                      sdnsdk.SDNHTTP
 	node                     connections.BxListener
 	feedManager              *feed.Manager
 	chainID                  bxtypes.NetworkID
@@ -68,15 +66,6 @@ func (h *handlerObj) Handle(ctx context.Context, conn *conn, req Request) {
 			Pong: time.Now().UTC().Format(bxgateway.MicroSecTimeFormat),
 		}
 		if err := conn.Reply(ctx, req.ID, response); err != nil {
-			h.log.Errorf("error replying to %v, method %v: %v", h.remoteAddress, req.Method, err)
-		}
-	case jsonrpc.RPCQuotaUsage:
-		response, err := h.sdn.GetQuotaUsage(string(h.connectionAccount.AccountID))
-		if err != nil {
-			sendErrorMsg(ctx, jsonrpc.MethodNotFound, fmt.Sprintf("failed to fetch quota usage: %v", err), conn, req.ID)
-			return
-		}
-		if err = conn.Reply(ctx, req.ID, response); err != nil {
 			h.log.Errorf("error replying to %v, method %v: %v", h.remoteAddress, req.Method, err)
 		}
 	case jsonrpc.RPCChangeNewPendingTxFromNode:

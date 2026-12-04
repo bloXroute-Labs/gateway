@@ -60,6 +60,7 @@ var (
 func setup(t *testing.T, numPeers int) (blockchain.Bridge, *gateway) {
 	nm := sdnmessage.NodeModel{
 		NodeType:             "EXTERNAL_GATEWAY",
+		AccountID:            "gateway-test-account",
 		BlockchainNetworkNum: networkNum,
 		ExternalIP:           "172.0.0.1",
 	}
@@ -71,7 +72,9 @@ func setup(t *testing.T, numPeers int) (blockchain.Bridge, *gateway) {
 	sdn.EXPECT().MinTxAge().Return(time.Millisecond).AnyTimes()
 	sdn.EXPECT().NetworkNum().Return(networkNum).AnyTimes()
 	sdn.EXPECT().NodeModel().Return(&nm).AnyTimes()
-	sdn.EXPECT().AccountModel().Return(sdnmessage.Account{}).AnyTimes()
+	sdn.EXPECT().AccountModel().Return(sdnmessage.Account{
+		AccountInfo: sdnmessage.AccountInfo{AccountID: nm.AccountID},
+	}).AnyTimes()
 	sdn.EXPECT().Networks().Return(&blockchainNetworks).AnyTimes()
 	sdn.EXPECT().FindNetwork(gomock.Any()).DoAndReturn(func(bxtypes.NetworkNum) (*sdnmessage.BlockchainNetwork, error) {
 		return (blockchainNetworks)[5], nil
@@ -95,7 +98,7 @@ func setup(t *testing.T, numPeers int) (blockchain.Bridge, *gateway) {
 	bxConfig := &config.Bx{
 		NoStats:    true,
 		Config:     &logConfig,
-		NodeType:   bxtypes.Gateway,
+		NodeType:   bxtypes.ExternalGateway,
 		TxTraceLog: &txTraceLog,
 		GRPC:       &config.GRPC{Enabled: true},
 	}
@@ -1238,7 +1241,7 @@ func TestGateway_Status(t *testing.T) {
 	port := test.NextTestPort()
 	bridge, g := setup(t, 1)
 	g.BxConfig.GRPC.Port = port
-	accService := account.NewService(g.sdn, g.log)
+	accService := account.NewNoOpService()
 	g.clientHandler = servers.NewClientHandler(&g.Bx, g.BxConfig, g, g.sdn, accService, g.bridge,
 		g.blockchainPeers, services.NewNoOpSubscriptionServices(), g.wsManager, g.bdnStats,
 		g.timeStarted, g.gatewayPublicKey, g.feedManager, g.stats, g.TxStore,
@@ -1289,13 +1292,13 @@ func TestGateway_Status(t *testing.T) {
 	statusResp, err := rpc.GatewayCall(clientConfig, func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
 		return client.Status(context.Background(), &pb.StatusRequest{})
 	})
-	require.Nil(t, err)
+	require.NoError(t, err)
 	rsp, ok := statusResp.(*pb.StatusResponse)
 	require.True(t, ok)
-	require.NoError(t, err)
 	require.NotNil(t, rsp)
+	require.Equal(t, string(g.sdn.NodeModel().AccountID), rsp.GetAccountInfo().GetAccountId())
 	require.Equal(t, rsp.GatewayInfo.IpAddress, "172.0.0.1")
-	require.NotEmpty(t, rsp.GatewayInfo.StartupParams)
+	require.Empty(t, rsp.GatewayInfo.StartupParams, "diagnostics must not expose raw startup arguments")
 
 	for _, endpoint := range endpoints {
 		var (

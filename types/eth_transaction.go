@@ -206,16 +206,13 @@ func (et *EthTransaction) buildFilters() (map[string]interface{}, error) {
 	filters := make(map[string]interface{})
 	filters["chain_id"] = int(tx.ChainId().Int64())
 
-	switch tx.Type() {
-	case ethtypes.BlobTxType: // 3
-		filters["max_fee_per_gas"] = int(tx.GasFeeCap().Int64())
-		filters["max_priority_fee_per_gas"] = int(tx.GasTipCap().Int64())
-		filters["max_fee_per_blob_gas"] = int(tx.BlobGasFeeCap().Int64())
-	case ethtypes.DynamicFeeTxType, ethtypes.SetCodeTxType: // 2, 4
-		filters["max_fee_per_gas"] = int(tx.GasFeeCap().Int64())
-		filters["max_priority_fee_per_gas"] = int(tx.GasTipCap().Int64())
-	case ethtypes.AccessListTxType, ethtypes.LegacyTxType: // 1, 0
-		filters["gas_price"] = BigIntAsFloat64(tx.GasPrice())
+	// every tx type gets all gas fields (geth maps them across types), otherwise expressions like `gas_price > 0` fail on nil
+	filters["gas_price"] = BigIntAsFloat64(tx.GasPrice())
+	filters["max_fee_per_gas"] = BigIntAsFloat64(tx.GasFeeCap())
+	filters["max_priority_fee_per_gas"] = BigIntAsFloat64(tx.GasTipCap())
+	filters["max_fee_per_blob_gas"] = float64(0)
+	if tx.Type() == ethtypes.BlobTxType {
+		filters["max_fee_per_blob_gas"] = BigIntAsFloat64(tx.BlobGasFeeCap())
 	}
 
 	filters["type"] = strconv.Itoa(int(tx.Type()))

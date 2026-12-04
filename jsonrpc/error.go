@@ -23,6 +23,11 @@ const (
 
 	// Blocked - blocked
 	Blocked RPCErrorCode = -32001
+
+	// InvalidFilter - a well-formed request asking for something this feed cannot serve: an
+	// unknown subscription filter token, a malformed filter value, or a blockchain network the
+	// endpoint does not carry. Distinct from InvalidParams, which is a request that did not decode.
+	InvalidFilter RPCErrorCode = -32002
 )
 
 // ErrorMsg is a mapping of codes to error messages
@@ -32,4 +37,5 @@ var ErrorMsg = map[RPCErrorCode]string{
 	AccountIDError: "Invalid account ID",
 	InternalError:  "Internal error",
 	Blocked:        "Insufficient quota",
+	InvalidFilter:  "Invalid filter",
 }
