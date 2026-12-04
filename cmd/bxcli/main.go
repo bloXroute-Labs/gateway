@@ -2,28 +2,21 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/bloXroute-Labs/bxcommon-go/v2/cert"
-	bxcli "github.com/bloXroute-Labs/bxcommon-go/v2/cli"
-	"github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
 	"github.com/urfave/cli/v2"
 
 	log "github.com/bloXroute-Labs/bxcommon-go/v2/logger"
-	sdnmessage "github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk/message"
 
 	"github.com/bloXroute-Labs/gateway/v2/config"
 	pb "github.com/bloXroute-Labs/gateway/v2/protobuf"
@@ -215,25 +208,13 @@ func main() {
 				Action: cmdGetInfo,
 			},
 			{
-				Name:  "listpeers",
-				Usage: "list current connected peers",
-				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name: "auth-header",
-					},
-				},
-				Before: beforeBxCli,
+				Name:   "listpeers",
+				Usage:  "list connected gateway peers (loopback only)",
 				Action: cmdListPeers,
 			},
 			{
-				Name:  "txstore",
-				Usage: "query information related to the TxStore",
-				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name: "auth-header",
-					},
-				},
-				Before: beforeBxCli,
+				Name:   "txstore",
+				Usage:  "query the gateway transaction store (loopback only)",
 				Action: cmdTxStore,
 			},
 			{
@@ -247,36 +228,18 @@ func main() {
 				Action: cmdStop,
 			},
 			{
-				Name:  "version",
-				Usage: "query information related to the TxService",
-				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name: "auth-header",
-					},
-				},
-				Before: beforeBxCli,
+				Name:   "version",
+				Usage:  "show the gateway build version (loopback only)",
 				Action: cmdVersion,
 			},
 			{
-				Name:  "status",
-				Usage: "query gateway status",
-				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name: "auth-header",
-					},
-				},
-				Before: beforeBxCli,
+				Name:   "status",
+				Usage:  "query gateway status (loopback only)",
 				Action: cmdStatus,
 			},
 			{
-				Name:  "listsubscriptions",
-				Usage: "query information related to the Subscriptions",
-				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name: "auth-header",
-					},
-				},
-				Before: beforeBxCli,
+				Name:   "listsubscriptions",
+				Usage:  "list gateway feed subscriptions (loopback only)",
 				Action: cmdListSubscriptions,
 			},
 			{
@@ -338,116 +301,13 @@ func beforeBxCli(ctx *cli.Context) error {
 	if ctx.IsSet("auth-header") && authHeader == "" {
 		return fmt.Errorf("auth-header provided but is empty")
 	}
-
-	if ctx.String("auth-header") == "" {
-		header, err := extractHeaderFromCerts()
-		if err != nil {
-			return fmt.Errorf("failed to extract header from gateway's certs. Please provide one instead by using the auth-header flag, error: %v", err)
-		}
-		err = ctx.Set("auth-header", header)
-		if err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-func extractHeaderFromCerts() (string, error) {
-	gatewayFlags, err := readGatewayArgs()
-	if err != nil {
-		return "", fmt.Errorf("failed to read gateway's flags, %v", err)
-	}
-
-	env, ok := gatewayFlags[utils.EnvFlag.Name]
-	if !ok {
-		env = utils.EnvFlag.Value
-	}
-
-	gatewayEnv, err := config.NewEnv(env)
-	if err != nil {
-		return "", err
-	}
-
-	dataDir, ok := gatewayFlags[utils.DataDirFlag.Name]
-	if ok {
-		gatewayEnv.DataDir = dataDir
-	}
-	registrationCertDir, ok := gatewayFlags[utils.RegistrationCertDirFlag.Name]
-	if ok {
-		gatewayEnv.RegistrationCertDir = registrationCertDir
-	}
-	sdnURL, ok := gatewayFlags[utils.SDNURLFlag.Name]
-	if ok {
-		gatewayEnv.SDNURL = sdnURL
-	}
-
-	nodeType, ok := gatewayFlags[utils.NodeTypeFlag.Name]
-	if !ok {
-		nodeType = utils.NodeTypeFlag.Value
-	}
-	port, ok := gatewayFlags[utils.PortFlag.Name]
-	if !ok {
-		port = strconv.Itoa(utils.PortFlag.Value)
-	}
-	gatewayEnv.DataDir = path.Join(gatewayEnv.DataDir, env, port)
-
-	privateCertDir := path.Join(gatewayEnv.DataDir, "ssl")
-	privateCertFile, privateKeyFile, registrationOnlyCertFile, registrationOnlyKeyFile := cert.GetCertDir(gatewayEnv.RegistrationCertDir, privateCertDir, nodeType)
-	sslCerts := cert.NewSSLCertsFromFiles(privateCertFile, privateKeyFile, registrationOnlyCertFile, registrationOnlyKeyFile)
-
-	// IP is set to dummy because we don't care about nodeModel, and we want to avoid the call to determine it
-	sdn := sdnsdk.NewSDNHTTP(sslCerts, gatewayEnv.SDNURL, sdnmessage.NodeModel{ExternalIP: "dummy"}, gatewayEnv.DataDir)
-
-	accountID, err := sslCerts.GetAccountID()
-	if err != nil {
-		return "", err
-	}
-	accountModel, err := sdn.FetchCustomerAccountModel(accountID)
-	if err != nil {
-		return "", err
-	}
-
-	accountIDAndHash := fmt.Sprintf("%s:%s", accountModel.AccountID, accountModel.SecretHash)
-	return base64.StdEncoding.EncodeToString([]byte(accountIDAndHash)), nil
-}
-
-func readGatewayArgs() (map[string]string, error) {
-	psCmd := exec.Command("ps", "-ef")
-	psOutput, err := psCmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read running processes")
-	}
-
-	grepCmd := exec.Command("grep", "[ /]gateway ")
-	grepCmd.Stdin = strings.NewReader(string(psOutput))
-
-	grepOutput, err := grepCmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read gateway processes")
-	}
-
-	lines := strings.Split(string(grepOutput), "\n")
-	lines = removeEmptyLines(lines)
-
-	if len(lines) > 1 {
-		return nil, fmt.Errorf("more than two gateway processes are running")
-	}
-
-	if len(lines) < 1 {
-		return nil, fmt.Errorf("no gateway processes are running")
-	}
-
-	return bxcli.ExtractArgsToMap(lines[0]), nil
-}
-
-func removeEmptyLines(s []string) []string {
-	var result []string
-	for _, str := range s {
-		if strings.TrimSpace(str) != "" {
-			result = append(result, str)
-		}
-	}
-	return result
+func diagnosticGRPCConfig(ctx *cli.Context) *config.GRPC {
+	cfg := config.NewGRPCFromCLI(ctx)
+	cfg.AuthEnabled = false
+	return cfg
 }
 
 func cmdStop(ctx *cli.Context) error {
@@ -465,7 +325,7 @@ func cmdStop(ctx *cli.Context) error {
 
 func cmdVersion(ctx *cli.Context) error {
 	err := rpc.GatewayConsoleCall(
-		config.NewGRPCFromCLI(ctx),
+		diagnosticGRPCConfig(ctx),
 		func(callCtx context.Context, client pb.GatewayClient) (interface{}, error) {
 			return client.Version(callCtx, &pb.VersionRequest{})
 		},
@@ -927,7 +787,7 @@ func cmdGetInfo(*cli.Context) error {
 
 func cmdTxStore(ctx *cli.Context) error {
 	err := rpc.GatewayConsoleCall(
-		config.NewGRPCFromCLI(ctx),
+		diagnosticGRPCConfig(ctx),
 		func(callCtx context.Context, client pb.GatewayClient) (interface{}, error) {
 			return client.TxStoreSummary(callCtx, &pb.TxStoreRequest{})
 		},
@@ -940,7 +800,7 @@ func cmdTxStore(ctx *cli.Context) error {
 
 func cmdListSubscriptions(ctx *cli.Context) error {
 	err := rpc.GatewayConsoleCall(
-		config.NewGRPCFromCLI(ctx),
+		diagnosticGRPCConfig(ctx),
 		func(callCtx context.Context, client pb.GatewayClient) (interface{}, error) {
 			return client.Subscriptions(callCtx, &pb.SubscriptionsRequest{})
 		},
@@ -953,7 +813,7 @@ func cmdListSubscriptions(ctx *cli.Context) error {
 
 func cmdListPeers(ctx *cli.Context) error {
 	err := rpc.GatewayConsoleCall(
-		config.NewGRPCFromCLI(ctx),
+		diagnosticGRPCConfig(ctx),
 		func(callCtx context.Context, client pb.GatewayClient) (interface{}, error) {
 			return client.Peers(callCtx, &pb.PeersRequest{})
 		},
@@ -966,7 +826,7 @@ func cmdListPeers(ctx *cli.Context) error {
 
 func cmdStatus(ctx *cli.Context) error {
 	err := rpc.GatewayConsoleCall(
-		config.NewGRPCFromCLI(ctx),
+		diagnosticGRPCConfig(ctx),
 		func(callCtx context.Context, client pb.GatewayClient) (interface{}, error) {
 			return client.Status(callCtx, &pb.StatusRequest{})
 		},

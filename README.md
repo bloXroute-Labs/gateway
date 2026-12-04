@@ -39,6 +39,25 @@ Building gateway requires a Go (version 1.25 or later). Once the Go environment 
 make gateway
 ```
 
+## Self-hosted feed access
+
+Self-hosted gateways serve feeds using the registered gateway account, without
+an account authorization header.
+The WebSocket listener binds to all interfaces by default; gRPC defaults to
+`127.0.0.1`. Restrict remote access with your network or proxy configuration.
+Public builds use registered-account access regardless of the configured node
+type; they do not include internal feed authorization.
+
+The `Status`, `Peers`, `Subscriptions`, `TxStoreSummary`, and `Version` gRPC
+methods require a loopback connection and do not use an authorization header.
+Run their `bxcli` commands on the gateway host or inside its container. Do not
+proxy these methods to untrusted clients. `Status` omits raw startup arguments
+because they may contain credentials.
+
+
+The gateway no longer serves the WebSocket `quota_usage` RPC. This does not
+affect paid transaction quota enforcement by the relay.
+
 ## Contributing
 
 Please read our [contributing guide] contributing guide

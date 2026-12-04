@@ -8,13 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bloXroute-Labs/bxcommon-go/v2/cert"
 	bxtypes "github.com/bloXroute-Labs/bxcommon-go/v2/types"
 	"github.com/gorilla/websocket"
 
 	log "github.com/bloXroute-Labs/bxcommon-go/v2/logger"
 	"github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk"
-	sdnmessage "github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk/message"
 
 	"github.com/bloXroute-Labs/gateway/v2/blockchain"
 	"github.com/bloXroute-Labs/gateway/v2/config"
@@ -108,7 +106,6 @@ func (s *Server) Run() error {
 
 	if s.cfg.WebsocketTLSEnabled {
 		s.server.TLSConfig = &tls.Config{
-			ClientAuth: tls.RequestClientCert,
 			MinVersion: tls.VersionTLS12,
 		}
 	}
@@ -149,47 +146,12 @@ func (s *Server) Shutdown() {
 }
 
 func (s *Server) wsHandler(w http.ResponseWriter, r *http.Request) {
-	// if enable client handler - skip authorization
-	serverAccountID := s.sdn.AccountModel().AccountID
+	connectionAccountModel := s.sdn.AccountModel()
+	serverAccountID := connectionAccountModel.AccountID
 
-	var connectionAccountModel sdnmessage.Account
-	var err error
-	var accountID bxtypes.AccountID
-	var secretHash string
-
-	if !s.cfg.EnableBlockchainRPC {
-		authHeader := r.Header.Get("Authorization")
-		switch {
-		case authHeader != "":
-			accountID, secretHash, err = sdnsdk.GetAccountIDSecretHashFromHeader(authHeader)
-			if err != nil {
-				log.Errorf("remoteAddr: %v requestURI: %v - %v.", r.RemoteAddr, r.RequestURI, err.Error())
-				s.errorWithDelay(w, r, "failed parsing the authorization header")
-				return
-			}
-		case s.cfg.WebsocketTLSEnabled:
-			if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
-				accountID, err = cert.GetAccountIDFromBxCertificate(r.TLS.PeerCertificates[0].Extensions)
-				if err != nil {
-					s.errorWithDelay(w, r, fmt.Errorf("failed to get account_id extension, %w", err).Error())
-					return
-				}
-			}
-		default:
-			s.errorWithDelay(w, r, fmt.Errorf("missing authorization from method: %v", r.Method).Error())
-			return
-		}
-		connectionAccountModel, err = s.accService.Authorize(accountID, secretHash, true, r.RemoteAddr)
-		if err != nil {
-			s.errorWithDelay(w, r, err.Error())
-			return
-		}
-	} else {
-		connectionAccountModel, err = s.sdn.FetchCustomerAccountModel(serverAccountID)
-		if err != nil {
-			log.Errorf("failed to get customer account model, account id: %v, remote addr: %v, error: %v",
-				serverAccountID, r.RemoteAddr, err)
-		}
+	if connectionAccountModel.AccountID == "" {
+		http.Error(w, account.ErrMethodNotAllowed.Error(), http.StatusForbidden)
+		return
 	}
 
 	log.Debugf("new web-socket connection from %v", r.RemoteAddr)
@@ -208,7 +170,6 @@ func (s *Server) wsHandler(w http.ResponseWriter, r *http.Request) {
 
 	handler := &handlerObj{
 		chainID:                  s.chainID,
-		sdn:                      s.sdn,
 		node:                     s.node,
 		feedManager:              s.feedManager,
 		nodeWSManager:            s.nodeWSManager,
@@ -229,26 +190,6 @@ func (s *Server) wsHandler(w http.ResponseWriter, r *http.Request) {
 	_ = newConn(r.Context(), connection, handler)
 }
 
-func (s *Server) errorWithDelay(w http.ResponseWriter, r *http.Request, msg string) {
-	c, err := upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		log.Errorf("error replying with delay to request from RemoteAddr %v: %v", r.RemoteAddr, err.Error())
-		time.Sleep(s.wsConnDelayOnErr)
-		return
-	}
-	err = c.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, msg))
-	if err != nil {
-		log.Errorf("error writing close message: %v", err)
-	}
-
-	// sleep for some time to prevent the client (bot) to reissue the same requests in a loop
-	time.Sleep(s.wsConnDelayOnErr)
-
-	err = c.Close()
-	if err != nil {
-		log.Errorf("error closing connection after delay: %v", err)
-	}
-}
 
 // sendErrorMsg formats and sends an RPC error message back to the client
 func sendErrorMsg(ctx context.Context, code jsonrpc.RPCErrorCode, data string, conn *conn, reqID ID) {

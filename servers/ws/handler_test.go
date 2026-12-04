@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bloXroute-Labs/bxcommon-go/v2/sdnsdk"
-
 	"github.com/bloXroute-Labs/gateway/v2"
 	"github.com/bloXroute-Labs/gateway/v2/blockchain"
 	"github.com/bloXroute-Labs/gateway/v2/blockchain/eth"
@@ -35,19 +33,14 @@ func (s *wsSuite) handlePingRequest() {
 	s.Assert().True(timeServerReceivesRequest.After(timeClientSendsRequest))
 }
 
-func (s *wsSuite) TestQuotaUsage() {
+func (s *wsSuite) TestQuotaUsageIsNotHandledByGateway() {
+	s.Require().True(s.nodeWSManager.Synced())
 	msg := s.writeMsgToWsAndReadResponse([]byte(`{"id": "1", "method": "quota_usage"}`), nil)
 	clientRes := s.getClientResponse(msg)
 
-	b, err := json.Marshal(clientRes.Result)
-	s.Require().NoError(err)
-
-	var res sdnsdk.QuotaResponseBody
-	err = json.Unmarshal(b, &res)
-	s.Require().NoError(err)
-	s.Assert().Equal("gw", res.AccountID)
-	s.Assert().Equal(1, res.QuotaFilled)
-	s.Assert().Equal(2, res.QuotaLimit)
+	// With blockchain RPC enabled, unhandled methods go to the node.
+	s.Require().Nil(clientRes.Error)
+	s.Equal("response", clientRes.Result)
 }
 
 func (s *wsSuite) TestNonBloxrouteRPCMethods() {

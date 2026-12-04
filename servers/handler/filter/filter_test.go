@@ -2,11 +2,18 @@ package filter
 
 import (
 	"encoding/hex"
+	"fmt"
+	"math/big"
 	"testing"
 	"time"
 
 	log "github.com/bloXroute-Labs/bxcommon-go/v2/logger"
 	bxtypes "github.com/bloXroute-Labs/bxcommon-go/v2/types"
+	"github.com/ethereum/go-ethereum/common"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/holiman/uint256"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -228,5 +235,105 @@ func TestFilterTransaction(t *testing.T) {
 		result, err := expression.Evaluate(filters)
 		require.NoError(t, err, "failed to evaluate expression: %s", tc.filter)
 		assert.Equal(t, tc.expected, result)
+	}
+}
+
+func gasTestTx(t *testing.T, txType byte, fee *big.Int) []byte {
+	key, err := crypto.HexToECDSA("dae2cb3b03f8a1bbaedae4d43e159360c8d07ffab119d5d7311a81a9d4f53bd1")
+	require.NoError(t, err)
+	to := common.HexToAddress("0x5444d5db68dbfe553afa40d83d056a1cfe281ef7")
+	chainID := big.NewInt(56)
+	feeU256 := uint256.MustFromBig(fee)
+
+	var inner ethtypes.TxData
+	switch txType {
+	case ethtypes.LegacyTxType:
+		inner = &ethtypes.LegacyTx{GasPrice: fee, Gas: 21000, To: &to, Value: big.NewInt(1)}
+	case ethtypes.AccessListTxType:
+		inner = &ethtypes.AccessListTx{ChainID: chainID, GasPrice: fee, Gas: 21000, To: &to, Value: big.NewInt(1)}
+	case ethtypes.DynamicFeeTxType:
+		inner = &ethtypes.DynamicFeeTx{ChainID: chainID, GasTipCap: fee, GasFeeCap: fee, Gas: 21000, To: &to, Value: big.NewInt(1)}
+	case ethtypes.BlobTxType:
+		inner = &ethtypes.BlobTx{ChainID: uint256.MustFromBig(chainID), GasTipCap: feeU256, GasFeeCap: feeU256, Gas: 21000, To: to, Value: uint256.NewInt(1), BlobFeeCap: feeU256}
+	case ethtypes.SetCodeTxType:
+		inner = &ethtypes.SetCodeTx{ChainID: uint256.MustFromBig(chainID), GasTipCap: feeU256, GasFeeCap: feeU256, Gas: 21000, To: to, Value: uint256.NewInt(1)}
+	}
+
+	tx, err := ethtypes.SignNewTx(key, types.LatestSignerForChainID(chainID), inner)
+	require.NoError(t, err)
+	content, err := rlp.EncodeToBytes(tx)
+	require.NoError(t, err)
+	return content
+}
+
+var gasTestTxTypes = []struct {
+	name   string
+	txType byte
+}{
+	{"legacy", ethtypes.LegacyTxType},
+	{"access list", ethtypes.AccessListTxType},
+	{"dynamic fee", ethtypes.DynamicFeeTxType},
+	{"blob", ethtypes.BlobTxType},
+	{"set code", ethtypes.SetCodeTxType},
+}
+
+func TestFilterGasFieldsAcrossTxTypes(t *testing.T) {
+	log.SetLevel(log.ErrorLevel)
+
+	gwei50 := big.NewInt(50_000_000_000)
+	zero := big.NewInt(0)
+	huge := new(big.Int).Lsh(big.NewInt(1), 64)
+	customerFilter := "({gas_price} > 0) OR ({max_priority_fee_per_gas} > 0)"
+
+	type testCase struct {
+		filter   string
+		txType   byte
+		fee      *big.Int
+		expected bool
+	}
+	testCases := make([]testCase, 0, 12*len(gasTestTxTypes))
+	for _, tt := range gasTestTxTypes {
+		testCases = append(testCases,
+			testCase{filter: customerFilter, txType: tt.txType, fee: gwei50, expected: true},
+			testCase{filter: customerFilter, txType: tt.txType, fee: zero, expected: false},
+			testCase{filter: "gas_price == 0", txType: tt.txType, fee: gwei50, expected: false},
+			testCase{filter: "gas_price == 0", txType: tt.txType, fee: zero, expected: true},
+			testCase{filter: "gas_price < 5000000000", txType: tt.txType, fee: gwei50, expected: false},
+			testCase{filter: "gas_price > 10000000000", txType: tt.txType, fee: gwei50, expected: true},
+			testCase{filter: "max_fee_per_gas < 5000000000", txType: tt.txType, fee: gwei50, expected: false},
+			testCase{filter: "max_fee_per_gas != 50000000000", txType: tt.txType, fee: gwei50, expected: false},
+			testCase{filter: "max_priority_fee_per_gas < 1000000000", txType: tt.txType, fee: gwei50, expected: false},
+			testCase{filter: "max_fee_per_gas > 0", txType: tt.txType, fee: huge, expected: true},
+			testCase{filter: "max_fee_per_blob_gas > 0", txType: tt.txType, fee: gwei50, expected: tt.txType == ethtypes.BlobTxType},
+			testCase{filter: "max_fee_per_blob_gas == 0", txType: tt.txType, fee: gwei50, expected: tt.txType != ethtypes.BlobTxType},
+		)
+	}
+
+	for _, tc := range testCases {
+		t.Run(fmt.Sprintf("type %d fee %s: %s", tc.txType, tc.fee, tc.filter), func(t *testing.T) {
+			expr, err := NewDefaultExpression(tc.filter, false)
+			require.NoError(t, err)
+
+			filters, err := types.NewEthTransactionFromBytes(gasTestTx(t, tc.txType, tc.fee), types.EmptySender).Filters()
+			require.NoError(t, err)
+
+			match, err := expr.Evaluate(filters)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, match)
+		})
+	}
+}
+
+func TestTxFiltersMatchDefaultEnv(t *testing.T) {
+	for _, tt := range gasTestTxTypes {
+		t.Run(tt.name, func(t *testing.T) {
+			filters, err := types.NewEthTransactionFromBytes(gasTestTx(t, tt.txType, big.NewInt(1)), types.EmptySender).Filters()
+			require.NoError(t, err)
+
+			for key, envValue := range defaultEnv {
+				require.Contains(t, filters, key)
+				assert.IsType(t, envValue, filters[key], key)
+			}
+		})
 	}
 }

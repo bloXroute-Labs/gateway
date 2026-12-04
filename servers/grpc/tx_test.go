@@ -21,7 +21,6 @@ import (
 	pb "github.com/bloXroute-Labs/gateway/v2/protobuf"
 	"github.com/bloXroute-Labs/gateway/v2/rpc"
 	"github.com/bloXroute-Labs/gateway/v2/services"
-	"github.com/bloXroute-Labs/gateway/v2/services/account"
 	"github.com/bloXroute-Labs/gateway/v2/services/feed"
 	"github.com/bloXroute-Labs/gateway/v2/services/statistics"
 	"github.com/bloXroute-Labs/gateway/v2/test"
@@ -41,7 +40,7 @@ func TestNewTxs(t *testing.T) {
 		require.NoError(t, wait())
 	}()
 
-	clientConfig := config.NewGRPC("127.0.0.1", port, testGatewayAccountID, testGatewaySecretHash)
+	clientConfig := config.NewGRPC("127.0.0.1", port, "", "")
 
 	// create a new transaction
 	var hash types.SHA256Hash
@@ -156,16 +155,12 @@ func TestBlxrTx(t *testing.T) {
 		tx, ethTxBytes := bxmock.NewSignedEthTxBytes(ethtypes.DynamicFeeTxType, 1, privKey, nil)
 		return hex.EncodeToString(ethTxBytes), tx.Hash().String()
 	}
-	setupAccountService := func(g *server) {
-		g.params.accService = account.NewService(g.params.sdn, g.log)
-	}
 
 	testCases := []struct {
 		description          string
 		changeNetwork        func()
 		setupSdnFunc         func(*server)
 		setupFeedManagerFunc func(*server)
-		setupAccServiceFunc  func(*server)
 		setupValidatorFunc   func(*server)
 		request              *pb.BlxrTxRequest
 		expectedErrSubStr    string
@@ -191,10 +186,9 @@ func TestBlxrTx(t *testing.T) {
 				sdn.EXPECT().NetworkNum().Return(networkNum).AnyTimes()
 				s.params.sdn = sdn
 			},
-			setupAccServiceFunc: setupAccountService,
-			request:             &pb.BlxrTxRequest{},
-			generateTxAndHash:   generateLegacyTxAndHash,
-			expectedErrSubStr:   "not authorized to call this method",
+			request:           &pb.BlxrTxRequest{},
+			generateTxAndHash: generateLegacyTxAndHash,
+			expectedErrSubStr: "not authorized to call this method",
 		},
 		{
 			description: "Wrong transaction format",
@@ -254,9 +248,6 @@ func TestBlxrTx(t *testing.T) {
 			}
 			if tc.setupValidatorFunc != nil {
 				tc.setupValidatorFunc(testServer.gatewayServer.(*server))
-			}
-			if tc.setupAccServiceFunc != nil {
-				tc.setupAccServiceFunc(testServer.gatewayServer.(*server))
 			}
 
 			wait := start(ctx, t, fmt.Sprintf("0.0.0.0:%v", port), testServer, testServer.gatewayServer.(*server).params.feedManager.(*feed.Manager))
@@ -325,7 +316,6 @@ func TestGatewayGRPCBlxrBatchTx(t *testing.T) {
 		changeNetwork        func()
 		setupSdnFunc         func(*server)
 		setupFeedManagerFunc func(*server)
-		setupAccServiceFunc  func(*server)
 		setupValidatorFunc   func(*server)
 		request              *pb.BlxrBatchTXRequest
 		expectedErrSubStr    []string
@@ -401,9 +391,6 @@ func TestGatewayGRPCBlxrBatchTx(t *testing.T) {
 			}
 			if tc.setupValidatorFunc != nil {
 				tc.setupValidatorFunc(testServer.gatewayServer.(*server))
-			}
-			if tc.setupAccServiceFunc != nil {
-				tc.setupAccServiceFunc(testServer.gatewayServer.(*server))
 			}
 
 			wait := start(ctx, t, fmt.Sprintf("0.0.0.0:%v", port), testServer, testServer.gatewayServer.(*server).params.feedManager.(*feed.Manager))

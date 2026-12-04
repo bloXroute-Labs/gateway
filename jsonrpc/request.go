@@ -15,7 +15,6 @@ const (
 	RPCTx                         RPCRequestType = "blxr_tx"
 	RPCPing                       RPCRequestType = "ping"
 	RPCBatchTx                    RPCRequestType = "blxr_batch_tx"
-	RPCQuotaUsage                 RPCRequestType = "quota_usage"
 	RPCChangeNewPendingTxFromNode RPCRequestType = "new_pending_txs_source_from_node"
 	RPCEthSubscribe               RPCRequestType = "eth_subscribe"
 	RPCEthSendRawTransaction      RPCRequestType = "eth_sendRawTransaction"

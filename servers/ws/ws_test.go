@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -37,23 +38,21 @@ import (
 )
 
 var (
-	errAuth = fmt.Errorf("some error")
 	wsPort  = 28332
 	wsURL   = fmt.Sprintf("ws://localhost:%v/ws", wsPort)
 	expDate = bxtypes.NewISODate(time.Date(2999, 12, 31, 0, 0, 0, 0, time.UTC))
 
 	accountIDToAccountModel = map[bxtypes.AccountID]sdnmessage.Account{
-		"a": {AccountInfo: sdnmessage.AccountInfo{AccountID: "a", TierName: sdnmessage.ATierElite}, SecretHash: "123456"},
-		"b": {AccountInfo: sdnmessage.AccountInfo{AccountID: "b", TierName: sdnmessage.ATierDeveloper}, SecretHash: "7891011"},
+		"a": {AccountInfo: sdnmessage.AccountInfo{AccountID: "a", TierName: sdnmessage.ATierElite}},
+		"b": {AccountInfo: sdnmessage.AccountInfo{AccountID: "b", TierName: sdnmessage.ATierDeveloper}},
 		"c": {AccountInfo: sdnmessage.AccountInfo{AccountID: "c", TierName: sdnmessage.ATierElite}},
-		"i": {AccountInfo: sdnmessage.AccountInfo{AccountID: "i", TierName: sdnmessage.ATierIntroductory}, SecretHash: "654321"},
+		"i": {AccountInfo: sdnmessage.AccountInfo{AccountID: "i", TierName: sdnmessage.ATierIntroductory}},
 		"gw": {
 			AccountInfo: sdnmessage.AccountInfo{
 				AccountID:  "gw",
 				ExpireDate: expDate,
 				TierName:   sdnmessage.ATierEnterprise,
 			},
-			SecretHash: "secret",
 			NewTransactionStreaming: sdnmessage.BDNFeedService{
 				ExpireDate: expDate,
 				Feed: sdnmessage.FeedProperties{
@@ -81,6 +80,16 @@ var (
 
 func TestWS(t *testing.T) {
 	suite.Run(t, &wsSuite{})
+}
+
+func TestWSRejectsMissingRegisteredAccount(t *testing.T) {
+	sdn := mock.NewMockSDNHTTP(gomock.NewController(t))
+	sdn.EXPECT().AccountModel().Return(sdnmessage.Account{}).AnyTimes()
+	server := &Server{cfg: &config.Bx{NodeType: bxtypes.ExternalGateway}, sdn: sdn}
+
+	res := httptest.NewRecorder()
+	server.wsHandler(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ws", nil))
+	require.Equal(t, http.StatusForbidden, res.Code)
 }
 
 type wsSuite struct {
@@ -112,20 +121,9 @@ func (s *wsSuite) setupSuit(networkNum bxtypes.NetworkNum) {
 
 	ctl := gomock.NewController(s.T())
 	mockedSdn := mock.NewMockSDNHTTP(ctl)
-	mockedSdn.EXPECT().FetchCustomerAccountModel(bxtypes.AccountID("gw")).Return(accountIDToAccountModel["gw"], nil).AnyTimes()
 	mockedSdn.EXPECT().NodeID().Return(bxtypes.NodeID("nodeID")).AnyTimes()
 	mockedSdn.EXPECT().NetworkNum().Return(networkNum).AnyTimes()
 	mockedSdn.EXPECT().AccountModel().Return(accountIDToAccountModel["gw"]).AnyTimes()
-	mockedSdn.EXPECT().GetQuotaUsage(gomock.AnyOf("a", "b", "c", "i", "gw")).DoAndReturn(func(accountID string) (*sdnsdk.QuotaResponseBody, error) {
-		res := sdnsdk.QuotaResponseBody{
-			AccountID:   accountID,
-			QuotaFilled: 1,
-			QuotaLimit:  2,
-		}
-
-		return &res, nil
-	}).AnyTimes()
-
 	s.sdn = mockedSdn
 
 	stats := statistics.NoStats{}
@@ -133,11 +131,10 @@ func (s *wsSuite) setupSuit(networkNum bxtypes.NetworkNum) {
 	s.feedManager = feed.NewManager(s.sdn, services.NewNoOpSubscriptionServices(),
 		accountIDToAccountModel["gw"], stats, networkNum, true, &metrics.NoOpExporter{}, types.AllFeedTypes, 1)
 
-	as := &mockAccountService{}
-
 	g := bxmock.MockBxListener{}
 
 	cfg := &config.Bx{
+		NodeType:            bxtypes.ExternalGateway,
 		EnableBlockchainRPC: true,
 		WebsocketHost:       localhost,
 		WebsocketPort:       wsPort,
@@ -159,7 +156,7 @@ func (s *wsSuite) setupSuit(networkNum bxtypes.NetworkNum) {
 	p3 := providers[blockchainPeers[2].IPPort()]
 	s.Assert().NotNil(p3)
 
-	s.server = NewWSServer(cfg, "", "", s.sdn, g, as, s.feedManager, s.nodeWSManager, stats, true, nil)
+	s.server = NewWSServer(cfg, "", "", s.sdn, g, nil, s.feedManager, s.nodeWSManager, stats, true, nil)
 	// set a shorted delay for tests
 	s.server.wsConnDelayOnErr = 10 * time.Millisecond
 
@@ -169,15 +166,9 @@ func (s *wsSuite) setupSuit(networkNum bxtypes.NetworkNum) {
 	})
 	s.eg.Go(s.server.Run)
 
-	dialer := websocket.DefaultDialer
-	headers := make(http.Header)
-
-	// pass - same account for server and client
-	dummyAuthHeader := "Z3c6c2VjcmV0" //gw:secret
-	headers.Set("Authorization", dummyAuthHeader)
 	err := waitForWebSocketReady("localhost:28332", 2*time.Second)
 	s.Require().NoError(err)
-	ws, _, err := dialer.Dial(s.wsURL, headers)
+	ws, _, err := websocket.DefaultDialer.Dial(s.wsURL, nil)
 	s.Require().NoError(err)
 
 	// reusing the same ws connection for all tests
@@ -272,14 +263,4 @@ func (s *wsSuite) markAllPeersWithSyncStatus(status blockchain.NodeSyncStatus) {
 	for _, peer := range s.blockchainPeers {
 		s.nodeWSManager.UpdateNodeSyncStatus(peer, status)
 	}
-}
-
-type mockAccountService struct{}
-
-func (s *mockAccountService) Authorize(accountID bxtypes.AccountID, _ string, _ bool, _ string) (sdnmessage.Account, error) {
-	var err error
-	if accountID == "d" {
-		err = errAuth
-	}
-	return accountIDToAccountModel[accountID], err
 }

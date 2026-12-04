@@ -2,7 +2,6 @@ package nodes
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -434,7 +433,7 @@ func (g *gateway) Run() error {
 		})
 	}
 
-	accService := account.NewService(g.sdn, g.log)
+	accService := account.NewNoOpService()
 
 	g.clientHandler = servers.NewClientHandler(&g.Bx, g.BxConfig, g, g.sdn, accService, g.bridge,
 		g.blockchainPeers, services.NewNoOpSubscriptionServices(), g.wsManager, g.bdnStats,
@@ -1663,13 +1662,6 @@ func (g *gateway) notifyError(errorMsg feed.ErrorNotification) {
 	g.feedManager.NotifyError(errorMsg)
 }
 
-func (g *gateway) getHeaderFromGateway() string {
-	accountID := g.sdn.AccountModel().AccountID
-	secretHash := g.sdn.AccountModel().SecretHash
-	accountIDAndHash := fmt.Sprintf("%s:%s", accountID, secretHash)
-	return base64.StdEncoding.EncodeToString([]byte(accountIDAndHash))
-}
-
 func (g *gateway) bxBlockToBlockInfo(bxBlock *types.BxBlock) (*bxcommoneth.BlockInfo, error) {
 	// We support only types.BxBlockTypeEth. That means BSC block
 	if bxBlock.Type != types.BxBlockTypeEth {
@@ -1733,34 +1725,6 @@ func (g *gateway) sendStatsOnInterval(interval time.Duration) {
 func (g *gateway) handleBlockchainConnectionStatusUpdate() {
 	for blockchainConnectionStatus := range g.bridge.ReceiveBlockchainConnectionStatus() {
 		g.bdnStats.SetBlockchainConnectionStatus(blockchainConnectionStatus)
-
-		if blockchainConnectionStatus.IsDynamic {
-			continue
-		}
-
-		blockchainIP := blockchainConnectionStatus.PeerEndpoint.IP
-		blockchainPort := blockchainConnectionStatus.PeerEndpoint.Port
-
-		// check if gateway is connected to a relay
-		if blockchainConnectionStatus.IsConnected {
-			g.sdn.SendNodeEvent(
-				sdnmessage.NewBlockchainNodeConnEstablishedEvent(
-					g.sdn.NodeID(),
-					blockchainIP,
-					blockchainPort,
-					g.clock.Now().String(),
-					blockchainConnectionStatus.PeerEndpoint.Version,
-					blockchainConnectionStatus.PeerEndpoint.Name,
-				),
-				g.sdn.NodeID(),
-			)
-			continue
-		}
-
-		g.sdn.SendNodeEvent(
-			sdnmessage.NewBlockchainNodeConnError(g.sdn.NodeID(), blockchainIP, blockchainPort, g.clock.Now().String()),
-			g.sdn.NodeID(),
-		)
 	}
 }
 

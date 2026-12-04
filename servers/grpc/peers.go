@@ -3,22 +3,13 @@ package grpc
 import (
 	"context"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	pb "github.com/bloXroute-Labs/gateway/v2/protobuf"
 )
 
 // Peers return connected peers
-func (g *server) Peers(ctx context.Context, req *pb.PeersRequest) (*pb.PeersReply, error) {
-	authHeader := retrieveAuthHeader(ctx, req.GetAuthHeader()) //nolint:staticcheck
-
-	_, err := g.validateAuthHeader(authHeader, false, true, getPeerAddr(ctx))
-	if err != nil {
-		return nil, status.Error(codes.PermissionDenied, err.Error())
-	}
-
+func (g *server) Peers(_ context.Context, req *pb.PeersRequest) (*pb.PeersReply, error) {
 	peers := g.params.connector.Peers(req.Type)
 	resp := &pb.PeersReply{}
 	for i := range peers {

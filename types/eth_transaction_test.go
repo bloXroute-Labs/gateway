@@ -225,8 +225,8 @@ func TestDynamicFeeTransaction(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, fixtures.DynamicFeeFromAddress, filteredTx["from"])
 	assert.Equal(t, fixtures.DynamicFeeChainID, filteredTx["chain_id"])
-	assert.Equal(t, fixtures.DynamicFeeFeePerGas, filteredTx["max_fee_per_gas"])
-	assert.Equal(t, fixtures.DynamicFeeTipPerGas, filteredTx["max_priority_fee_per_gas"])
+	assert.Equal(t, float64(fixtures.DynamicFeeFeePerGas), filteredTx["max_fee_per_gas"])
+	assert.Equal(t, float64(fixtures.DynamicFeeTipPerGas), filteredTx["max_priority_fee_per_gas"])
 }
 
 func TestBlobTransaction(t *testing.T) {
@@ -310,9 +310,9 @@ func TestBlobTransaction(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "3", filteredTx["type"])
 	assert.Equal(t, int(chainID.Int64()), filteredTx["chain_id"])
-	assert.Equal(t, int(100), filteredTx["max_fee_per_gas"])
-	assert.Equal(t, int(100), filteredTx["max_priority_fee_per_gas"])
-	assert.Equal(t, int(100), filteredTx["max_fee_per_blob_gas"])
+	assert.Equal(t, float64(100), filteredTx["max_fee_per_gas"])
+	assert.Equal(t, float64(100), filteredTx["max_priority_fee_per_gas"])
+	assert.Equal(t, float64(100), filteredTx["max_fee_per_blob_gas"])
 
 	// check EffectiveGasFeeCap and EffectiveGasTipCap
 	effectiveGasFeeCap, err := ethTx.EffectiveGasFeeCap()
@@ -426,8 +426,8 @@ func TestSetCodeTransaction(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "4", filteredTx["type"])
 	assert.Equal(t, int(chainID.Int64()), filteredTx["chain_id"])
-	assert.Equal(t, int(100), filteredTx["max_fee_per_gas"])
-	assert.Equal(t, int(100), filteredTx["max_priority_fee_per_gas"])
+	assert.Equal(t, float64(100), filteredTx["max_fee_per_gas"])
+	assert.Equal(t, float64(100), filteredTx["max_priority_fee_per_gas"])
 
 	// check EffectiveGasFeeCap and EffectiveGasTipCap
 	effectiveGasFeeCap, err := ethTx.EffectiveGasFeeCap()

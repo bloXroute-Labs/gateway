@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"golang.org/x/sync/errgroup"
@@ -25,6 +24,7 @@ import (
 	pb "github.com/bloXroute-Labs/gateway/v2/protobuf"
 	"github.com/bloXroute-Labs/gateway/v2/rpc"
 	"github.com/bloXroute-Labs/gateway/v2/services"
+	"github.com/bloXroute-Labs/gateway/v2/services/account"
 	"github.com/bloXroute-Labs/gateway/v2/services/feed"
 	"github.com/bloXroute-Labs/gateway/v2/services/statistics"
 	"github.com/bloXroute-Labs/gateway/v2/test"
@@ -40,7 +40,7 @@ const (
 	testGatewaySecretHash                        = "password"
 	testGatewayUserAuthHeader                    = "dXNlcjpwYXNzd29yZA==" // encoded testGatewayAccountID and testGatewaySecretHash
 	testGatewayAccountID2                        = "user2"
-	testGatewaySecretHash2                       = "password2"
+	testLoopbackHost                             = "127.0.0.1"
 )
 
 var (
@@ -49,30 +49,9 @@ var (
 			AccountID: bxtypes.AccountID(testGatewayAccountID),
 			TierName:  testGatewaySecretHash,
 		},
-		SecretHash: testGatewaySecretHash,
 	}
 	blockchainNetworks = sdnmessage.BlockchainNetworks{5: bxmock.MockNetwork(networkNum, "Ethereum", "Mainnet", 0)}
-	errTestAuth        = fmt.Errorf("some error")
-
-	accountIDToAccountModel = map[bxtypes.AccountID]sdnmessage.Account{
-		"user":  {AccountInfo: sdnmessage.AccountInfo{AccountID: testGatewayAccountID, TierName: sdnmessage.ATierUltra}, SecretHash: testGatewaySecretHash},
-		"user2": {AccountInfo: sdnmessage.AccountInfo{AccountID: testGatewayAccountID2, TierName: sdnmessage.ATierDeveloper}, SecretHash: testGatewaySecretHash2},
-	}
 )
-
-type mockAccountService struct{}
-
-func (s *mockAccountService) Authorize(accountID bxtypes.AccountID, hash string, _ bool, _ string) (sdnmessage.Account, error) {
-	acc, ok := accountIDToAccountModel[accountID]
-	if !ok {
-		return sdnmessage.Account{}, errTestAuth
-	}
-	if acc.SecretHash != hash {
-		return sdnmessage.Account{}, errTestAuth
-	}
-
-	return acc, nil
-}
 
 func testGRPCServer(t *testing.T, port int, user string, password string) (*Server, *feed.Manager) {
 	nm := sdnmessage.NodeModel{
@@ -99,7 +78,7 @@ func testGRPCServer(t *testing.T, port int, user string, password string) (*Serv
 		Host:       "0.0.0.0",
 		NoStats:    true,
 		Config:     &logConfig,
-		NodeType:   bxtypes.Gateway,
+		NodeType:   bxtypes.ExternalGateway,
 		TxTraceLog: &txTraceLog,
 		GRPC:       serverConfig,
 	}
@@ -123,14 +102,14 @@ func testGRPCServer(t *testing.T, port int, user string, password string) (*Serv
 	bx := mock.NewMockConnector(ctl)
 
 	feedMngr := feed.NewManager(sdn, services.NewNoOpSubscriptionServices(),
-		accountIDToAccountModel["gw"], stats, bxtypes.NetworkNum(5), true, &metrics.NoOpExporter{}, types.AllFeedTypes, 1)
+		sdnmessage.Account{}, stats, bxtypes.NetworkNum(5), true, &metrics.NoOpExporter{}, types.AllFeedTypes, 1)
 
 	grpcServer := NewGRPCServer(
 		cfg,
 		stats,
 		bxmock.MockBxListener{},
 		sdn,
-		&mockAccountService{},
+		account.NewNoOpService(),
 		bridge,
 		blockchainPeers,
 		wsManager,
@@ -162,102 +141,35 @@ func start(ctx context.Context, t *testing.T, serverAddress string, grpcServer *
 	return eg.Wait
 }
 
-func TestServerAuth(t *testing.T) {
-	port := test.NextTestPort()
-	ctx, cancel := context.WithCancel(context.Background())
-	testServer, feedMngr := testGRPCServer(t, port, "", "")
-	wait := start(ctx, t, fmt.Sprintf("0.0.0.0:%v", port), testServer, feedMngr)
-	defer func() {
+func startAuthTestServer(t *testing.T, port int, testServer *Server, feedMngr *feed.Manager) {
+	t.Helper()
+	wait := start(t.Context(), t, fmt.Sprintf("0.0.0.0:%v", port), testServer, feedMngr)
+	t.Cleanup(func() {
 		testServer.Shutdown()
-		cancel()
 		require.NoError(t, wait())
-	}()
-
-	ctl := gomock.NewController(t)
-	mockedSdn := mock.NewMockSDNHTTP(ctl)
-	mockedSdn.EXPECT().AccountModel().Return(testAccountModel).AnyTimes()
-	testServer.gatewayServer.(*server).params.sdn = mockedSdn
-
-	tests := []struct {
-		name       string
-		grpcConfig *config.GRPC
-		grpcCall   func(ctx context.Context, client pb.GatewayClient) (interface{}, error)
-		err        error
-	}{
-		{
-			name:       "no header required",
-			grpcConfig: config.NewGRPC("127.0.0.1", port, "", ""),
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.Version(ctx, &pb.VersionRequest{})
-			},
-			err: nil,
-		},
-		{
-			name:       "user and password",
-			grpcConfig: config.NewGRPC("127.0.0.1", port, testGatewayAccountID, testGatewaySecretHash),
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.Version(ctx, &pb.VersionRequest{})
-			},
-			err: nil,
-		},
-		{
-			name:       "encoded auth",
-			grpcConfig: &config.GRPC{Host: "127.0.0.1", Port: port, AuthEnabled: true, EncodedAuthSet: true, EncodedAuth: testGatewayUserAuthHeader, Timeout: 1 * time.Second},
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.Version(ctx, &pb.VersionRequest{})
-			},
-			err: nil,
-		},
-		{
-			name:       "wrong password",
-			grpcConfig: config.NewGRPC("127.0.0.1", port, "user", "wrongpassword"),
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.Version(ctx, &pb.VersionRequest{})
-			},
-			err: errTestAuth,
-		},
-		{
-			name:       "wrong user",
-			grpcConfig: config.NewGRPC("127.0.0.1", port, "user3", "password3"),
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.Version(ctx, &pb.VersionRequest{})
-			},
-			err: errTestAuth,
-		},
-		{
-			name:       "required header",
-			grpcConfig: config.NewGRPC("127.0.0.1", port, "", ""),
-			grpcCall: func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-				return client.BlxrTx(ctx, &pb.BlxrTxRequest{})
-			},
-			err: errMissingAuthHeader,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			res, err := rpc.GatewayCall(tt.grpcConfig, tt.grpcCall)
-			if tt.err != nil {
-				require.NotNil(t, err)
-				assert.Contains(t, err.Error(), tt.err.Error())
-			} else {
-				require.Nil(t, err)
-				versionReply, ok := res.(*pb.VersionReply)
-				require.True(t, ok)
-				require.Equal(t, version.BuildVersion, versionReply.GetVersion())
-			}
-		})
-	}
-
-	t.Run("internal gateway unauthorized access", func(t *testing.T) {
-		mockedSdn = mock.NewMockSDNHTTP(ctl)
-		mockedSdn.EXPECT().AccountModel().Return(sdnmessage.Account{AccountInfo: sdnmessage.AccountInfo{AccountID: bxtypes.BloxrouteAccountID}}).AnyTimes()
-		testServer.gatewayServer.(*server).params.sdn = mockedSdn
-		grpcConfig := config.NewGRPC("127.0.0.1", port, "", "")
-		_, err := rpc.GatewayCall(grpcConfig, func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
-			return client.Version(ctx, &pb.VersionRequest{})
-		})
-		require.NotNil(t, err)
-		assert.Contains(t, err.Error(), errInternalGwRequiredHeader.Error())
 	})
 }
+
+func TestServerAuth(t *testing.T) {
+	port := test.NextTestPort()
+	testServer, feedMngr := testGRPCServer(t, port, "local-user", "local-password")
+	startAuthTestServer(t, port, testServer, feedMngr)
+
+	grpcConfig := config.NewGRPC(testLoopbackHost, port, "", "")
+	res, err := rpc.GatewayCall(grpcConfig, func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
+		return client.Version(ctx, &pb.VersionRequest{})
+	})
+	require.NoError(t, err)
+	reply, ok := res.(*pb.VersionReply)
+	require.True(t, ok)
+	require.Equal(t, version.BuildVersion, reply.GetVersion())
+
+	disconnect := func(ctx context.Context, client pb.GatewayClient) (interface{}, error) {
+		return client.DisconnectInboundPeer(ctx, &pb.DisconnectInboundPeerRequest{PeerIp: testLoopbackHost, PeerPort: 30303})
+	}
+	_, err = rpc.GatewayCall(grpcConfig, disconnect)
+	require.ErrorContains(t, err, "no auth information was provided")
+	_, err = rpc.GatewayCall(config.NewGRPC(testLoopbackHost, port, "local-user", "local-password"), disconnect)
+	require.NoError(t, err)
+}
+

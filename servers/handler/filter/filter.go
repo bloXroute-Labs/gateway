@@ -28,9 +28,9 @@ var (
 		"method_id":                "",
 		"type":                     "",
 		"chain_id":                 0,
-		"max_fee_per_gas":          0,
-		"max_priority_fee_per_gas": 0,
-		"max_fee_per_blob_gas":     0,
+		"max_fee_per_gas":          float64(0),
+		"max_priority_fee_per_gas": float64(0),
+		"max_fee_per_blob_gas":     float64(0),
 	}
 
 	equalityOperatorReplacer = regexp.MustCompile(`([^=!<>])=([^=])`)

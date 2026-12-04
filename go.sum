@@ -57,8 +57,8 @@ github.com/bits-and-blooms/bitset v1.24.2 h1:M7/NzVbsytmtfHbumG+K2bremQPMJuqv1JD
 github.com/bits-and-blooms/bitset v1.24.2/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/bits-and-blooms/bloom/v3 v3.7.1 h1:WXovk4TRKZttAMJfoQx6K2DM0zNIt8w+c67UqO+etV0=
 github.com/bits-and-blooms/bloom/v3 v3.7.1/go.mod h1:rZzYLLje2dfzXfAkJNxQQHsKurAyK55KUnL43Euk0hU=
-github.com/bloXroute-Labs/bxcommon-go/v2 v2.0.0 h1:Nw8EtsnujMfZRTdWyI7KIgvPz34fkuaKnETeR37mT3M=
-github.com/bloXroute-Labs/bxcommon-go/v2 v2.0.0/go.mod h1:iS1HyTr9oW8Qaln9yA1joJsrgihxpTAeBPMSEbfFPEE=
+github.com/bloXroute-Labs/bxcommon-go/v2 v2.0.6 h1:LWK7zNOrU4/0An+BvkQJteVf5Xk57O+hq/2iQ/1L5SY=
+github.com/bloXroute-Labs/bxcommon-go/v2 v2.0.6/go.mod h1:iS1HyTr9oW8Qaln9yA1joJsrgihxpTAeBPMSEbfFPEE=
 github.com/btcsuite/btcd/btcec/v2 v2.3.4 h1:3EJjcN70HCu/mwqlUsGK8GcNVyLVxFDlWurTXGPFfiQ=
 github.com/btcsuite/btcd/btcec/v2 v2.3.4/go.mod h1:zYzJ8etWJQIv1Ogk7OzpWjowwOdXY1W/17j2MW85J04=
 github.com/casbin/casbin/v2 v2.1.2/go.mod h1:YcPU1XXisHhLzuxH9coDNf2FbKpjGlbCg3n9yuLkIJQ=

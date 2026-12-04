@@ -35,49 +35,41 @@ var (
 
 // NewBlocks subscribe to new blocks feed
 func (g *server) NewBlocks(req *pb.BlocksRequest, stream pb.Gateway_NewBlocksServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
 	if req.GetParsedTxs() == nil {
 		req.ParsedTxs = &wrapperspb.BoolValue{Value: true}
 	}
 
-	return g.handleBlocks(req, stream, bxtypes.NewBlocksFeed, *accountModel)
+	return g.handleBlocks(req, stream, bxtypes.NewBlocksFeed, accountModel)
 }
 
 // BdnBlocks subscribe to bdn blocks feed
 func (g *server) BdnBlocks(req *pb.BlocksRequest, stream pb.Gateway_BdnBlocksServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
 	if req.GetParsedTxs() == nil {
 		req.ParsedTxs = &wrapperspb.BoolValue{Value: true}
 	}
 
-	return g.handleBlocks(req, stream, bxtypes.BDNBlocksFeed, *accountModel)
+	return g.handleBlocks(req, stream, bxtypes.BDNBlocksFeed, accountModel)
 }
 
 // EthOnBlock handler for stream of changes in the EVM state when a new block is mined
 func (g *server) EthOnBlock(req *pb.EthOnBlockRequest, stream pb.Gateway_EthOnBlockServer) error {
-	authHeader := retrieveAuthHeader(stream.Context(), req.GetAuthHeader()) //nolint:staticcheck
-
-	accountModel, err := g.validateAuthHeader(authHeader, true, true, getPeerAddr(stream.Context()))
+	accountModel, err := g.validateAuthHeader(stream.Context(), req.GetAuthHeader(), true) //nolint:staticcheck
 	if err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return authRPCError(err, codes.PermissionDenied)
 	}
-
 	// This feed is only available on customer GWs, not cloud service ESE GWs
-	if accountModel.AccountID != g.serverAccountID {
-		err = fmt.Errorf("EthOnBlock feed is not available via cloud services. Feed is only supported on gateways")
-		return status.Error(codes.PermissionDenied, err.Error())
+	if g.params.nodeType == bxtypes.InternalGateway && accountModel.AccountID != g.serverAccountID {
+		return status.Error(codes.PermissionDenied, "EthOnBlock feed is not available via cloud services. Feed is only supported on gateways")
 	}
-	return g.ethOnBlock(req, stream, *accountModel)
+	return g.ethOnBlock(req, stream, accountModel)
 }
 
 func (g *server) handleBlocks(req *pb.BlocksRequest, stream pb.Gateway_BdnBlocksServer, feedType bxtypes.FeedType, account sdnmessage.Account) error {

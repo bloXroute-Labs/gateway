@@ -109,6 +109,11 @@ func runGateway(c *cli.Context) error {
 			log.Error(string(debug.Stack()))
 		}
 	}()
+	bxConfig, _ := c.Context.Value(bxgateway.BxConfigKey).(*config.Bx)
+	if bxConfig == nil {
+		return fmt.Errorf("bxConfig is not available in context")
+	}
+
 	ctx := utils.ContextWithSignal(c.Context)
 	group, gCtx := errgroup.WithContext(ctx)
 
@@ -136,10 +141,6 @@ func runGateway(c *cli.Context) error {
 	blockchainNetwork := c.String(utils.BlockchainNetworkFlag.Name)
 	blockchainPeers := ethConfig.StaticPeers.Endpoints()
 
-	bxConfig := c.Context.Value(bxgateway.BxConfigKey).(*config.Bx)
-	if bxConfig == nil {
-		return fmt.Errorf("bxConfig is not available in context")
-	}
 	sslCerts, sdn, err := nodes.InitSDN(bxConfig, blockchainPeers, nodes.GeneratePeers(ethConfig.StaticPeers), len(ethConfig.StaticPeers.Enodes()))
 	if err != nil {
 		return err
