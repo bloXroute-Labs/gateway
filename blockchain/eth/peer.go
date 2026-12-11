@@ -14,7 +14,7 @@ type ethPeerInfo struct {
 // ethPeer is a wrapper around eth.Peer to maintain a few extra metadata.
 type ethPeer struct {
 	*eth2.Peer
-	bscExt *bscPeer // Satellite `bsc` connection
+	bscExt *bsc.Peer // Satellite `bsc` connection
 }
 
 // info gathers and returns some `eth` protocol metadata known about a peer.
@@ -28,16 +28,4 @@ func (p *ethPeer) info() *ethPeerInfo {
 // about a connected peer.
 type bscPeerInfo struct {
 	Version uint `json:"version"` // bsc protocol version negotiated
-}
-
-// bscPeer is a wrapper around bsc.Peer to maintain a few extra metadata.
-type bscPeer struct {
-	*bsc.Peer
-}
-
-// info gathers and returns some `bsc` protocol metadata known about a peer.
-func (p *bscPeer) info() *bscPeerInfo {
-	return &bscPeerInfo{
-		Version: p.Version(),
-	}
 }

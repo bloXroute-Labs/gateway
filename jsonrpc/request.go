@@ -26,7 +26,6 @@ var RPCMethodToRPCRequestType = map[string]RPCRequestType{
 	"/gateway.Gateway/BlxrTx": RPCTx,
 }
 
-
 // RPCTxPayload is the payload of blxr_tx requests
 type RPCTxPayload struct {
 	Transaction             string         `json:"transaction"`

@@ -503,7 +503,6 @@ func (b *BxConn) read(ctx context.Context, isInitiator bool) bool {
 	return true
 }
 
-
 // String represents a string conversion of this connection
 func (b *BxConn) String() string {
 	return b.stringRepresentation

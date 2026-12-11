@@ -88,7 +88,6 @@ func (m *Tx) SetContent(content []byte) {
 	m.content = content
 }
 
-
 // SetTimestamp sets the message creation timestamp
 func (m *Tx) SetTimestamp(timestamp time.Time) {
 	m.timestamp = timestamp
@@ -98,7 +97,6 @@ func (m *Tx) SetTimestamp(timestamp time.Time) {
 func (m *Tx) SetSender(sender types.Sender) {
 	copy(m.sender[:], sender[:])
 }
-
 
 // Flags returns the transaction flags
 func (m *Tx) Flags() (flags types.TxFlags) {
@@ -124,7 +122,6 @@ func (m *Tx) RemoveFlags(flags types.TxFlags) {
 func (m *Tx) Sender() types.Sender {
 	return m.sender
 }
-
 
 // Clone clones the caller Tx object and return cloned tx
 func (m Tx) Clone() *Tx {

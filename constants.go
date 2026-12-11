@@ -84,7 +84,6 @@ const BloomFilterQueueSize = 10000
 // WSProviderTimeout - sets timeout duration used by WSProvider
 const WSProviderTimeout = 10 * time.Second
 
-
 type contextKey string
 
 const (

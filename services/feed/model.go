@@ -34,6 +34,18 @@ type ClientSubscriptionHandlingInfo struct {
 	PermissionRespChan chan *sdnmessage.SubscriptionPermissionMessage
 }
 
+// PendingErrMsg returns the reason the feed manager queued when it ended this subscription, if
+// any, without blocking. A handler that finds FeedChan closed calls it to tell a server-side drop
+// (such as SlowConsumerErrMsg), which the client must hear about, from its own unsubscribe.
+func (s *ClientSubscriptionHandlingInfo) PendingErrMsg() (string, bool) {
+	select {
+	case errMsg := <-s.ErrMsgChan:
+		return errMsg, true
+	default:
+		return "", false
+	}
+}
+
 // ClientSubscriptionFullInfo contains full info about client subscription
 type ClientSubscriptionFullInfo struct {
 	AccountID    bxtypes.AccountID

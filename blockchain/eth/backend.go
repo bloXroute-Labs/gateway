@@ -76,7 +76,7 @@ func (h *handler) runPeer(peer *eth2.Peer, wg *sync.WaitGroup, handler func(*eth
 			go h.runEthSub(peer.Context(), ws, wg)
 		}
 	}
-	if err := h.peers.register(peer, nil); err != nil {
+	if err := h.peers.register(peer); err != nil {
 		return err
 	}
 
@@ -109,17 +109,7 @@ func (h *handler) runPeer(peer *eth2.Peer, wg *sync.WaitGroup, handler func(*eth
 func (h *handler) runEthPeer(peer *eth2.Peer, handler func(peer *eth2.Peer) error) error {
 	l := peer.Log()
 
-	bscExt, err := h.peers.waitBscExtension(peer)
-	if err != nil {
-		l.Error("BSC extension barrier failed", "err", err)
-		return err
-	}
-
-	if bscExt != nil {
-		l.Debugf("adding BSC extension for peer %v", peer.IPEndpoint().IPPort())
-	}
-
-	err = peer.Handshake(h.chain, h.config.Network, h.config.TotalDifficulty, h.config.Head, h.config.Genesis, h.config.ExecutionLayerForks)
+	err := peer.Handshake(h.chain, h.config.Network, h.config.TotalDifficulty, h.config.Head, h.config.Genesis, h.config.ExecutionLayerForks)
 	if err != nil {
 		l.Errorf("peer %v handshake failed with error: %v", peer.IPEndpoint(), err)
 		return err
@@ -199,38 +189,24 @@ func (h *handler) runEthSub(wsCtx context.Context, nodeWS blockchain.WSProvider,
 	}
 }
 
-// runBscExtension registers a `bsc` peer into the joint eth/bsc peerset and
-// starts handling inbound messages. As `bsc` is only a satellite protocol to
-// `eth`, all subsystem registrations and lifecycle management will be done by
-// the main `eth` handler to prevent strange races.
+// runBscExtension runs independently of the eth handshake. The peerset pairs
+// the extension with its eth peer once both are registered.
 func (h *handler) runBscExtension(peer *bsc.Peer, handler bsc.Handler) error {
-	if err := peer.Handshake(); err != nil {
-		// ensure that waitBscExtension receives the exit signal normally
-		// otherwise, can't graceful shutdown
-		ps := h.peers
-		id := peer.ID()
-
-		// ensure nobody can double-connect
-		ps.lock.Lock()
-		if wait, ok := ps.bscWait[id]; ok {
-			delete(ps.bscWait, id)
-			peer.Log().Errorf("BSC extension Handshake failed: %v", err)
-			wait <- bsc.Peer{}
-		}
-		ps.lock.Unlock()
-
-		return err
-	}
-
-	if err := h.peers.registerBscExtension(peer); err != nil {
-		peer.Log().Errorf("BSC extension registration failed: %v", err)
-		return err
-	}
-
-	peer.Log().Infof("starting BSC extension for peer %v", peer.ID())
-
 	defer peer.Stop()
 
+	if !peer.RunningCap(eth2.ProtocolName, eth2.ProtocolVersions) {
+		peer.Log().Errorf("BSC extension registration failed: %v", errBscWithoutEth)
+		return errBscWithoutEth
+	}
+	if err := peer.SendCapability(); err != nil {
+		peer.Log().Errorf("BSC extension capability send failed: %v", err)
+		return err
+	}
+
+	h.peers.registerBscExtension(peer)
+	defer h.peers.unregisterBscExtension(peer)
+
+	peer.Log().Infof("starting BSC extension for peer %v", peer.ID())
 	return handler(peer)
 }
 
@@ -671,10 +647,6 @@ func (h *handler) disconnectPeer(peerID string) {
 	}
 
 	peer.Disconnect(p2p.DiscUselessPeer)
-
-	if peer.bscExt != nil {
-		peer.bscExt.Disconnect(p2p.DiscUselessPeer)
-	}
 }
 
 func logTransactionConverterFailure(err error, bdnTx *types.BxTransaction) {

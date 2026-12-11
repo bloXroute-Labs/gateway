@@ -26,7 +26,6 @@ import (
 
 const bdn = "BDN"
 
-
 // server implementation of GatewayServer
 type server struct {
 	pb.UnimplementedGatewayServer
@@ -37,22 +36,22 @@ type server struct {
 
 // grpcParams server params
 type grpcParams struct {
-	node                           connections.BxListener
-	sdn                            sdnsdk.SDNHTTP
-	nodeType                       bxtypes.NodeType
-	accService                     account.Accounter
-	bridge                         blockchain.Bridge
-	blockchainPeers                []types.NodeEndpoint
-	wsManager                      blockchain.WSManager
-	bdnStats                       *bxmessage.BdnPerformanceStats
-	timeStarted                    time.Time
-	gatewayPublicKey               string
-	connector                      Connector
-	txFromFieldIncludable          bool
-	feedManager                    feedManager
-	txStore                        services.TxStore
-	chainID                        bxtypes.NetworkID
-	senderExtractor                *services.SenderExtractor
+	node                  connections.BxListener
+	sdn                   sdnsdk.SDNHTTP
+	nodeType              bxtypes.NodeType
+	accService            account.Accounter
+	bridge                blockchain.Bridge
+	blockchainPeers       []types.NodeEndpoint
+	wsManager             blockchain.WSManager
+	bdnStats              *bxmessage.BdnPerformanceStats
+	timeStarted           time.Time
+	gatewayPublicKey      string
+	connector             Connector
+	txFromFieldIncludable bool
+	feedManager           feedManager
+	txStore               services.TxStore
+	chainID               bxtypes.NetworkID
+	senderExtractor       *services.SenderExtractor
 }
 
 // newServer return new server object

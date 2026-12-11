@@ -77,7 +77,6 @@ type MEVBundle struct {
 	EndOfBlock bool `json:"end_of_block"`
 }
 
-
 // String returns a string representation of the MEVBundle
 func (m MEVBundle) String() string {
 	return fmt.Sprintf("mev bundle(sender account ID: %s, hash: %s, blockNumber: %s, builders: %v, txs: %d, sent from cloud api: %v, tier: %v, allowMixedBundles: %v, priorityFeeRefund: %v, incomingRefundRecipient: %v, UUID: %s, MinTimestamp %v , MaxTimestamp %v, RevertingHashes %v, blocksCount %v, dropingTxs %v, endOfBlock %v)",

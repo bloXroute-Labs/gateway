@@ -125,7 +125,7 @@ func TestHandler_HandleTransactionsFromNode(t *testing.T) {
 	privateKey, _ := crypto.GenerateKey()
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 
 	txs := []*ethtypes.Transaction{
 		bxmock.NewSignedEthTx(ethtypes.LegacyTxType, 1, privateKey, big.NewInt(network.BSCMainnetChainID)),
@@ -195,7 +195,7 @@ func TestHandler_BDNTransactionChannelTest(t *testing.T) {
 
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 
 	txs := blockchain.Transactions{
 		Transactions: []*types.BxTransaction{bxTx},
@@ -212,7 +212,7 @@ func TestHandler_BDNTransactionChannelTest(t *testing.T) {
 func TestHandler_HandleTransactionHashes68(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 
 	txHashesPacket := eth.NewPooledTransactionHashesPacket{
 		Hashes: []common.Hash{
@@ -248,11 +248,11 @@ func TestHandler_HandleTransactionHashes68(t *testing.T) {
 func TestHandler_HandleNewBlock_MultiNode_SlowNode(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(1)
 
 	peer2, _ := testPeer(1, 2, eth2.ETH68)
-	_ = testHandler.peers.register(peer2, nil)
+	_ = testHandler.peers.register(peer2)
 
 	td := big.NewInt(10000)
 	blockA := bxmock.NewEthBlock(blockHeight, common.Hash{})
@@ -312,10 +312,10 @@ func TestHandler_HandleNewBlock_MultiNode_SlowNode(t *testing.T) {
 func TestHandler_HandleNewBlock_MultiNode_BroadcastAmongNodes(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 
 	peer2, _ := testPeer(1, 2, eth2.ETH68)
-	_ = testHandler.peers.register(peer2, nil)
+	_ = testHandler.peers.register(peer2)
 
 	td := big.NewInt(10000)
 	blockHeight := uint64(1)
@@ -333,11 +333,11 @@ func TestHandler_HandleNewBlock_MultiNode_BroadcastAmongNodes(t *testing.T) {
 func TestHandler_HandleNewBlock_MultiNode_Fork(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(1)
 
 	peer2, _ := testPeer(1, 2, eth2.ETH68)
-	_ = testHandler.peers.register(peer2, nil)
+	_ = testHandler.peers.register(peer2)
 
 	td := big.NewInt(10000)
 	blockA := bxmock.NewEthBlock(blockHeight, common.Hash{})
@@ -390,7 +390,7 @@ func TestHandler_HandleNewBlock_MultiNode_Fork(t *testing.T) {
 func TestHandler_HandleNewBlock(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(1)
 
 	block := bxmock.NewEthBlock(blockHeight, common.Hash{})
@@ -420,7 +420,7 @@ func TestHandler_HandleNewBlock(t *testing.T) {
 func TestHandler_HandleNewBlock_IgnoreAfterTheMerge(t *testing.T) {
 	bridge, testHandler := setupEthMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(1)
 
 	header := bxmock.NewEthBlockHeader(blockHeight, common.Hash{})
@@ -436,7 +436,7 @@ func TestHandler_HandleNewBlock_IgnoreAfterTheMerge(t *testing.T) {
 func TestHandler_HandleNewBlock_TooOld(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(1)
 
 	// the oldest block that won't be sent to BDN
@@ -465,7 +465,7 @@ func TestHandler_HandleNewBlock_TooOld(t *testing.T) {
 func TestHandler_HandleNewBlock_TooFarInFuture(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(-1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	blockHeight := uint64(maxFutureBlockNumber + 100)
 
 	block := bxmock.NewEthBlock(blockHeight, common.Hash{})
@@ -537,7 +537,7 @@ func TestHandler_HandleGetBlockHeaders(t *testing.T) {
 
 	peer.PassCheckpoint()
 
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	peer.Start()
 	time.Sleep(15 * time.Millisecond)
 
@@ -596,7 +596,9 @@ func TestHandler_blockAnnouncementsWithError(t *testing.T) {
 	_, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(2, 1, eth2.ETH68)
 	bscPeerTest := bsc.NewPeer(context.Background(), bsc.Bsc2, peer.Peer, rw)
-	_ = testHandler.peers.register(peer, bscPeerTest)
+	require.NoError(t, testHandler.peers.register(peer))
+	testHandler.peers.registerBscExtension(bscPeerTest)
+	t.Cleanup(bscPeerTest.Stop)
 	peer.Start()
 
 	blockHeight := uint64(1)
@@ -609,7 +611,7 @@ func TestHandler_blockAnnouncementsWithError(t *testing.T) {
 func TestHandler_HandleNewBlockHashes66(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(2, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	peer.Start()
 
 	blockHeight := uint64(1)
@@ -681,7 +683,7 @@ func TestHandler_HandleNewBlockHashes66(t *testing.T) {
 func TestHandler_processBDNBlock(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(2, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	peer.Start()
 
 	// generate bx block for processing
@@ -724,13 +726,13 @@ func TestHandler_processBDNBlock(t *testing.T) {
 func TestHandler_processBDNBlock_MultiNode(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, peerRW := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 
 	// add extra peers
 	peer2, peerRW2 := testPeer(1, 2, eth2.ETH68)
-	_ = testHandler.peers.register(peer2, nil)
+	_ = testHandler.peers.register(peer2)
 	peer3, peerRW3 := testPeer(1, 3, eth2.ETH68)
-	_ = testHandler.peers.register(peer3, nil)
+	_ = testHandler.peers.register(peer3)
 
 	peer.Start()
 	peer2.Start()
@@ -786,7 +788,7 @@ func TestHandler_processBDNBlock_MultiNode(t *testing.T) {
 func TestHandler_processBDNBlockResolveDifficulty(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	peer.Start()
 
 	// preprocess a parent for calculating difficulty
@@ -813,7 +815,7 @@ func TestHandler_processBDNBlockResolveDifficulty(t *testing.T) {
 func TestHandler_processBDNBlockUnresolvableDifficulty(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	peer.Start()
 
 	// generate bx block for processing
@@ -864,7 +866,7 @@ func TestHandler_BlockAtDepth(t *testing.T) {
 	blockConfirmationCounts := 4
 	_, testHandler := setupBSCMainnet()
 	peer, _ := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	block1 := bxmock.NewEthBlock(1, common.Hash{})
 	block2 := bxmock.NewEthBlock(2, block1.Hash())
 	block3 := bxmock.NewEthBlock(3, block2.Hash())
@@ -895,7 +897,7 @@ func TestHandler_blockForks(t *testing.T) {
 	var err error
 	bridge, testHandler := setupBSCMainnet()
 	peer, rw := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer, nil)
+	_ = testHandler.peers.register(peer)
 	testHandler.config.SendBlockConfirmation = true
 	testHandler.config.BlockConfirmationsCount = 3
 	peer.Start()
@@ -1006,13 +1008,13 @@ func TestHandler_ConfirmBlockFromWS(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 
 	peer1, rw1 := testPeer(1, 1, eth2.ETH68)
-	err := testHandler.peers.register(peer1, nil)
+	err := testHandler.peers.register(peer1)
 	require.NoError(t, err)
 	peer2, rw2 := testPeer(1, 2, eth2.ETH68)
-	err = testHandler.peers.register(peer2, nil)
+	err = testHandler.peers.register(peer2)
 	require.NoError(t, err)
 	peer3, rw3 := testPeer(1, 3, eth2.ETH68)
-	err = testHandler.peers.register(peer3, nil)
+	err = testHandler.peers.register(peer3)
 	require.NoError(t, err)
 
 	peer1.Start()
@@ -1086,7 +1088,7 @@ func TestHandler_DisconnectInboundPeer(t *testing.T) {
 	bridge, testHandler := setupBSCMainnet()
 
 	peer1, _ := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer1, nil)
+	_ = testHandler.peers.register(peer1)
 
 	peer1.Start()
 	go func() {
@@ -1105,7 +1107,7 @@ func TestHandler_ConnectionCloseOnContextClosure(t *testing.T) {
 	testHandler := newHandler(ctx, &config, core.NewChain(ctx, config.IgnoreBlockTimeout), bridge, NewEthWSManager(blockchainPeersInfo, NewMockWSProvider, bxgateway.WSProviderTimeout, false))
 
 	peer1, _ := testPeer(1, 1, eth2.ETH68)
-	_ = testHandler.peers.register(peer1, nil)
+	_ = testHandler.peers.register(peer1)
 
 	peer1.Start()
 	ctx, cancel := context.WithCancel(ctx)

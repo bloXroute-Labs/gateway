@@ -201,7 +201,6 @@ func (bn *Bx) HandleMsg(msg bxmessage.Message, source connections.Conn) error {
 	return nil
 }
 
-
 // Peers provides a list of current peers for the requested type
 func (bn *Bx) Peers(peerType string) []bxmessage.PeerInfo {
 	var nodeType bxtypes.NodeType = -1 // all types

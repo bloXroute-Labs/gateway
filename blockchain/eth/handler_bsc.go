@@ -20,7 +20,7 @@ func (h *bscHandler) RunPeer(peer *bsc.Peer, hand bsc.Handler) error {
 func (h *bscHandler) PeerInfo(id enode.ID) interface{} {
 	peer, ok := h.peers.get(id.String())
 	if ok && peer.bscExt != nil {
-		return peer.bscExt.info()
+		return &bscPeerInfo{Version: peer.bscExt.Version()}
 	}
 
 	return nil

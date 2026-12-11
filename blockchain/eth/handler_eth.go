@@ -583,8 +583,4 @@ func (h *ethHandler) disconnectPeer(peerID string) {
 	}
 
 	peer.Disconnect(p2p.DiscUselessPeer)
-
-	if peer.bscExt != nil {
-		peer.bscExt.Disconnect(p2p.DiscUselessPeer)
-	}
 }

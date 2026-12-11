@@ -382,6 +382,35 @@ type EthBlockNotification struct {
 	txsMu            *sync.RWMutex
 	rawTxsCache      *[][]byte
 	txsWithoutSender []map[string]interface{}
+	// lazy is set when the block was built without its transactions: they are decoded from the
+	// raw encodings on first use, once, and shared by every copy of the notification.
+	lazy *lazyTxs
+}
+
+// lazyTxs decodes a block's transactions from their raw encodings on first use.
+type lazyTxs struct {
+	once sync.Once
+	raw  [][]byte
+	txs  []*ethtypes.Transaction
+	err  error
+}
+
+func (l *lazyTxs) get() ([]*ethtypes.Transaction, error) {
+	l.once.Do(func() {
+		txs := make([]*ethtypes.Transaction, 0, len(l.raw))
+		for i, raw := range l.raw {
+			var tx ethtypes.Transaction
+			if err := tx.UnmarshalBinary(raw); err != nil {
+				l.err = fmt.Errorf("transaction %d of %d: %w", i+1, len(l.raw), err)
+				// decoded once per block, so this logs once however many subscribers ask
+				log.Errorf("failed to decode block transactions: %v", l.err)
+				return
+			}
+			txs = append(txs, &tx)
+		}
+		l.txs = txs
+	})
+	return l.txs, l.err
 }
 
 // NewEthBlockNotification creates ETH block notification
@@ -419,9 +448,58 @@ func (ethBlockNotification *EthBlockNotification) SeedRawTransactions(raw [][]by
 	*ethBlockNotification.rawTxsCache = raw
 }
 
+// SeedLazyTransactions makes the notification carry its transactions as canonical raw encodings
+// only, for a Block built without its transactions: the raw encodings are served as they are and
+// the transactions are decoded on first use, once. A consumer that only wants raw transactions
+// then never pays for decoding them. It must be called before the notification is shared.
+func (ethBlockNotification *EthBlockNotification) SeedLazyTransactions(raw [][]byte) {
+	ethBlockNotification.SeedRawTransactions(raw)
+	ethBlockNotification.lazy = &lazyTxs{raw: raw}
+}
+
+// blockTransactions returns the block's transactions, decoding them first when they are lazy.
+func (ethBlockNotification *EthBlockNotification) blockTransactions() ([]*ethtypes.Transaction, error) {
+	if ethBlockNotification.lazy != nil {
+		return ethBlockNotification.lazy.get()
+	}
+	if ethBlockNotification.Block == nil {
+		return nil, nil
+	}
+	return ethBlockNotification.Block.Transactions(), nil
+}
+
+// TransactionsDecodeError reports why the block's transactions could not be decoded, decoding
+// them first if they are lazy. It is nil when the transactions decode, or are not lazy. A block
+// that fails here has no parsed transactions, so a consumer of them should drop the block
+// rather than pass it on looking empty; its raw transactions are still served.
+func (ethBlockNotification *EthBlockNotification) TransactionsDecodeError() error {
+	if ethBlockNotification.lazy == nil {
+		return nil
+	}
+	_, err := ethBlockNotification.lazy.get()
+	return err
+}
+
+// IncludesParsedTransactions reports whether a block feed's includes ask for decoded
+// transactions, as opposed to raw ones.
+func IncludesParsedTransactions(includes []string) bool {
+	for _, include := range includes {
+		if include == "transactions" || include == "transactions_without_sender" {
+			return true
+		}
+	}
+	return false
+}
+
 // GetTransactions returns a shallow copy of the transactions slice
 func (ethBlockNotification *EthBlockNotification) GetTransactions() []map[string]interface{} {
 	return ethBlockNotification.parseTransactions(true)
+}
+
+// GetTransactionsWithoutSender returns the transactions like GetTransactions, but without "from":
+// it does not recover each transaction's sender, which costs an ecrecover per transaction.
+func (ethBlockNotification *EthBlockNotification) GetTransactionsWithoutSender() []map[string]interface{} {
+	return ethBlockNotification.parseTransactions(false)
 }
 
 func (ethBlockNotification *EthBlockNotification) parseRawTransactions() [][]byte {
@@ -468,9 +546,13 @@ func (ethBlockNotification *EthBlockNotification) GetRawTransactions() [][]byte 
 func (ethBlockNotification *EthBlockNotification) parseTransactionsWithSenders(senders map[string]Sender) []map[string]interface{} {
 	ethBlockNotification.txsMu.Lock()
 	defer ethBlockNotification.txsMu.Unlock()
-	if ethBlockNotification.Block != nil {
+	if ethBlockNotification.Block != nil || ethBlockNotification.lazy != nil {
+		blockTxs, err := ethBlockNotification.blockTransactions()
+		if err != nil {
+			return nil // logged once, by the decode
+		}
 		ethTxs := make([]map[string]interface{}, 0)
-		for _, tx := range ethBlockNotification.Block.Transactions() {
+		for _, tx := range blockTxs {
 			if sender, ok := senders[tx.Hash().String()]; ok {
 				txFields, err := parseFieldsFromTx(tx, false)
 				if err != nil {
@@ -500,18 +582,23 @@ func (ethBlockNotification *EthBlockNotification) parseTransactions(includeFrom 
 
 	// Separate caches, or the first caller decides whether "from" is there for everyone. Without a
 	// Block the raw path always includes it, so both variants share Transactions.
+	hasBlockTxs := ethBlockNotification.Block != nil || ethBlockNotification.lazy != nil
 	cache := &ethBlockNotification.Transactions
-	if !includeFrom && ethBlockNotification.Block != nil {
+	if !includeFrom && hasBlockTxs {
 		cache = &ethBlockNotification.txsWithoutSender
 	}
 	if *cache != nil {
 		return *cache
 	}
 
-	if ethBlockNotification.Block != nil {
+	if hasBlockTxs {
+		blockTxs, err := ethBlockNotification.blockTransactions()
+		if err != nil {
+			return nil // logged once, by the decode
+		}
 		ethTxs := make([]map[string]interface{}, 0)
 
-		for _, tx := range ethBlockNotification.Block.Transactions() {
+		for _, tx := range blockTxs {
 			txFields, err := parseFieldsFromTx(tx, includeFrom)
 			if err != nil {
 				log.Errorf("failed to parse fields from txs: %v", err)
@@ -621,7 +708,6 @@ func (h *Header) GetNumber() uint64 {
 	return h.hexNumber
 }
 
-
 // ConvertEthHeaderToBlockNotificationHeader converts Ethereum header to bloxroute Ethereum Header
 func ConvertEthHeaderToBlockNotificationHeader(blockchainNetwork string, ethHeader *ethtypes.Header) *Header {
 	var blobGasUsed, excessBlobGas string
@@ -682,6 +768,7 @@ func (ethBlockNotification *EthBlockNotification) WithFields(fields []string) No
 		rawTxsMu:    ethBlockNotification.rawTxsMu,
 		rawTxsCache: ethBlockNotification.rawTxsCache,
 		Block:       ethBlockNotification.Block,
+		lazy:        ethBlockNotification.lazy,
 	}
 
 	for _, param := range fields {
@@ -767,4 +854,3 @@ func (ethBlockNotification *EthBlockNotification) GetRawTxByIndex(index int) []b
 	}
 	return raws[index]
 }
-

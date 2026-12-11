@@ -55,7 +55,6 @@ func NewDefaultExpression(filters string, txFromFieldIncludable bool) (*Expressi
 	return newExpression(filters, txFromFieldIncludable, defaultEnv)
 }
 
-
 // NewExpression creates and validates filters from a user's request
 func newExpression(filters string, txFromFieldIncludable bool, env map[string]interface{}) (*Expression, error) {
 	program, err := parseFilter(filters, env)
@@ -113,7 +112,6 @@ func (e *Expression) Evaluate(fields map[string]interface{}) (bool, error) {
 
 	return boolResult, nil
 }
-
 
 // String returns the string representation of the expression.
 func (e *Expression) String() string {

@@ -17,7 +17,6 @@ type Message interface {
 	String() string
 }
 
-
 // MessageBytes struct for msg with data
 type MessageBytes struct {
 	raw          []byte

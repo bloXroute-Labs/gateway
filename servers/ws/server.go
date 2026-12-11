@@ -190,7 +190,6 @@ func (s *Server) wsHandler(w http.ResponseWriter, r *http.Request) {
 	_ = newConn(r.Context(), connection, handler)
 }
 
-
 // sendErrorMsg formats and sends an RPC error message back to the client
 func sendErrorMsg(ctx context.Context, code jsonrpc.RPCErrorCode, data string, conn *conn, reqID ID) {
 	rpcError := Error{

@@ -86,4 +86,3 @@ func (l *leakyBucketRateLimiter) String() string {
 	return fmt.Sprintf("Limit: %v | Counter: %v | Interval: %v | Last Call: %v | Refill Rate: %v",
 		l.bucket.limit, l.bucket.counter, l.interval, l.lastCall.Format(time.RFC3339Nano), l.refillRate)
 }
-

@@ -172,7 +172,7 @@ func (m *WSManager) firstSyncedProviderWithBlock(ctx context.Context, blockNumbe
 
 			select {
 			case providersChan <- provider:
-			default:
+			case <-ctx.Done():
 			}
 		}(provider)
 	}

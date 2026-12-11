@@ -95,22 +95,22 @@ func NewGRPCServer(
 	senderExtractor *services.SenderExtractor,
 ) *Server {
 	params := grpcParams{
-		node:                           node,
-		sdn:                            sdn,
-		nodeType:                       config.NodeType,
-		accService:                     accService,
-		bridge:                         bridge,
-		blockchainPeers:                blockchainPeers,
-		wsManager:                      wsManager,
-		bdnStats:                       bdnStats,
-		timeStarted:                    timeStarted,
-		gatewayPublicKey:               gatewayPublicKey,
-		connector:                      connector,
-		txFromFieldIncludable:          txFromFieldIncludable,
-		feedManager:                    feedManager,
-		txStore:                        txStore,
-		chainID:                        bxtypes.NetworkNumToChainID[sdn.NetworkNum()],
-		senderExtractor:                senderExtractor,
+		node:                  node,
+		sdn:                   sdn,
+		nodeType:              config.NodeType,
+		accService:            accService,
+		bridge:                bridge,
+		blockchainPeers:       blockchainPeers,
+		wsManager:             wsManager,
+		bdnStats:              bdnStats,
+		timeStarted:           timeStarted,
+		gatewayPublicKey:      gatewayPublicKey,
+		connector:             connector,
+		txFromFieldIncludable: txFromFieldIncludable,
+		feedManager:           feedManager,
+		txStore:               txStore,
+		chainID:               bxtypes.NetworkNumToChainID[sdn.NetworkNum()],
+		senderExtractor:       senderExtractor,
 	}
 
 	grpcHostPort := fmt.Sprintf("%v:%v", config.Host, config.Port)
@@ -246,7 +246,6 @@ func getPeerAddr(ctx context.Context) string {
 	}
 	return peerAddress
 }
-
 
 func retrieveOriginalSenderAccountID(ctx context.Context, accountModel *sdnmessage.Account) (*bxtypes.AccountID, error) {
 	accountID := accountModel.AccountID

@@ -53,7 +53,6 @@ func NewTLS(ip string, port int, certs *cert.SSLCerts) (*TLS, error) {
 	return &TLS{Conn: tlsClient}, nil
 }
 
-
 // Properties returns the SSL properties embedded in TLS certificates
 func (t TLS) Properties() (cert.BxSSLProperties, error) {
 	state := t.Conn.ConnectionState()

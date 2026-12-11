@@ -20,7 +20,7 @@ const (
 	// Bsc2 represents the second version of the `bsc` protocol with additional supported messages.
 	Bsc2 = 2
 
-	// BscCapMsg is the message code for the bsc capability message used upon handshake.
+	// BscCapMsg is the message code for the optional legacy bsc capability packet.
 	BscCapMsg = 0x00
 	// VotesMsg is the message code for votes, which is not relevant for gateway.
 	VotesMsg = 0x01
@@ -45,11 +45,9 @@ var protocolLengths = map[uint]uint64{Bsc1: 2, Bsc2: 4}
 var defaultExtra = []byte{0x00}
 
 var (
-	errNoBscCapMsg             = errors.New("no bsc capability message")
-	errMsgTooLarge             = errors.New("message too long")
-	errDecode                  = errors.New("invalid message")
-	errInvalidMsgCode          = errors.New("invalid message code")
-	errProtocolVersionMismatch = errors.New("protocol version mismatch")
+	errMsgTooLarge    = errors.New("message too long")
+	errDecode         = errors.New("invalid message")
+	errInvalidMsgCode = errors.New("invalid message code")
 )
 
 // CapPacket is the network packet for bsc capability message.

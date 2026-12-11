@@ -117,7 +117,6 @@ func (b Broadcast) ShortIDs() types.ShortIDList {
 	return b.sids
 }
 
-
 // SetBeaconHash sets the beacon block hash
 func (b *Broadcast) SetBeaconHash(hash types.SHA256Hash) {
 	b.beaconHash = hash
@@ -127,7 +126,6 @@ func (b *Broadcast) SetBeaconHash(hash types.SHA256Hash) {
 func (b *Broadcast) BeaconHash() (hash types.SHA256Hash) {
 	return b.beaconHash
 }
-
 
 // Pack serializes a Broadcast into a buffer for sending
 func (b *Broadcast) Pack(protocol Protocol) ([]byte, error) {

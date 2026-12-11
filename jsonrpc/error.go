@@ -28,6 +28,10 @@ const (
 	// unknown subscription filter token, a malformed filter value, or a blockchain network the
 	// endpoint does not carry. Distinct from InvalidParams, which is a request that did not decode.
 	InvalidFilter RPCErrorCode = -32002
+
+	// SlowConsumer - the server dropped a feed subscription because the client could not keep up
+	// with it. The connection stays open; the client may resubscribe.
+	SlowConsumer RPCErrorCode = -32005
 )
 
 // ErrorMsg is a mapping of codes to error messages
@@ -38,4 +42,5 @@ var ErrorMsg = map[RPCErrorCode]string{
 	InternalError:  "Internal error",
 	Blocked:        "Insufficient quota",
 	InvalidFilter:  "Invalid filter",
+	SlowConsumer:   "Slow consumer",
 }
