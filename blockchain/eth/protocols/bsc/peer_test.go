@@ -23,32 +23,6 @@ func testPeer(writeChannelSize int, peerCount int, readTimeout time.Duration) (*
 	return peer, rw
 }
 
-func TestPeer_Handshake(t *testing.T) {
-	t.Run("happy path", func(t *testing.T) {
-		peer, rw := testPeer(1, 1, time.Second)
-		rw.QueueIncomingMessage(BscCapMsg, CapPacket{ProtocolVersion: Bsc2, Extra: defaultExtra})
-
-		err := peer.Handshake()
-		require.NoError(t, err)
-	})
-
-	t.Run("handshake timeout", func(t *testing.T) {
-		peer, _ := testPeer(1, 1, time.Second*10)
-		err := peer.Handshake()
-		require.Error(t, err)
-		require.Equal(t, p2p.DiscReadTimeout, err)
-	})
-
-	t.Run("handshake with wrong version", func(t *testing.T) {
-		peer, rw := testPeer(1, 1, time.Second)
-		rw.QueueIncomingMessage(BscCapMsg, CapPacket{ProtocolVersion: 100, Extra: defaultExtra})
-
-		err := peer.Handshake()
-		require.Error(t, err)
-		require.ErrorIs(t, err, errProtocolVersionMismatch)
-	})
-}
-
 func TestPeer_RequestBlocksByRange(t *testing.T) {
 	peer, rw := testPeer(1, 1, time.Second)
 

@@ -172,4 +172,3 @@ func TestServerAuth(t *testing.T) {
 	_, err = rpc.GatewayCall(config.NewGRPC(testLoopbackHost, port, "local-user", "local-password"), disconnect)
 	require.NoError(t, err)
 }
-

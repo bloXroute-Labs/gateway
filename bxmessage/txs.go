@@ -19,7 +19,6 @@ type Txs struct {
 	items []TxsItem
 }
 
-
 // Items returns all the requested transaction info
 func (m *Txs) Items() []TxsItem {
 	return m.items

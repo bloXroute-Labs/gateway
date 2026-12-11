@@ -128,4 +128,3 @@ func TestLeakyBucketRateLimiter_Take_BucketCounterSameWhenOutOfCalls(t *testing.
 		})
 	}
 }
-

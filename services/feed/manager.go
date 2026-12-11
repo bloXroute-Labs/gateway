@@ -86,6 +86,28 @@ type Manager struct {
 	stats                  statistics.Stats
 	sendNotifications      bool
 	metricsExporter        metrics.Exporter
+	// clientChanSize is the buffer of every subscription's own notification channel: how far a
+	// subscriber may fall behind the feed before it is dropped as a slow consumer.
+	clientChanSize int
+}
+
+// SlowConsumerErrMsg is the reason given to a subscriber that is dropped because its notification
+// channel filled up: it was not reading the feed as fast as the feed produced it.
+const SlowConsumerErrMsg = "subscription dropped: the client cannot keep up with the feed, resubscribe to continue"
+
+// Option customizes a Manager built by NewManager.
+type Option func(*Manager)
+
+// WithClientChannelSize sets the buffer of each subscription's notification channel, the slack a
+// subscriber has before it is dropped as a slow consumer. The default is
+// bxgateway.BxNotificationChannelSize; a size <= 0 keeps the default. The buffer is allocated up
+// front for every subscription, at 16 bytes per slot.
+func WithClientChannelSize(size int) Option {
+	return func(f *Manager) {
+		if size > 0 {
+			f.clientChanSize = size
+		}
+	}
 }
 
 // NewManager - create a new feedManager. Every feed type in feedTypes gets its own notification
@@ -105,6 +127,7 @@ func NewManager(sdn sdnsdk.SDNHTTP,
 	metricsExporter metrics.Exporter,
 	feedTypes []bxtypes.FeedType,
 	fanOutWorkers int,
+	opts ...Option,
 ) *Manager {
 	logger := log.WithFields(log.Fields{
 		"component":          "feedManager",
@@ -151,6 +174,11 @@ func NewManager(sdn sdnsdk.SDNHTTP,
 		log:                    logger,
 		sendNotifications:      sendNotifications,
 		metricsExporter:        metricsExporter,
+		clientChanSize:         bxgateway.BxNotificationChannelSize,
+	}
+
+	for _, opt := range opts {
+		opt(newServer)
 	}
 
 	return newServer
@@ -286,7 +314,7 @@ func (f *Manager) Subscribe(feedName bxtypes.FeedType, feedConnectionType bxtype
 	id := f.subscriptionServices.GenerateSubscriptionID(ethSubscribe)
 	clientSubscription := ClientSubscription{
 		unsubscribing:      &atomic.Bool{},
-		feed:               make(chan types.Notification, bxgateway.BxNotificationChannelSize),
+		feed:               make(chan types.Notification, f.clientChanSize),
 		feedType:           feedName,
 		feedConnectionType: feedConnectionType,
 		connection:         conn,
@@ -375,8 +403,14 @@ func (f *Manager) Unsubscribe(subscriptionID string, closeClientConnection bool,
 		"remote_address": clientSub.RemoteAddress,
 	}).Infof("unsubscribing from feed, closing the connection: %v", closeClientConnection)
 
+	// The reason is queued before the feed channel is closed below, so a handler that sees the
+	// closed channel can still find out why. Non-blocking: errMsgChan holds a single message, and
+	// when one is already queued the client gets that one.
 	if errMsg != "" {
-		clientSub.errMsgChan <- errMsg
+		select {
+		case clientSub.errMsgChan <- errMsg:
+		default:
+		}
 	}
 
 	if clientSub.AccountID != bxtypes.BloxrouteAccountID {
@@ -481,7 +515,6 @@ func (f *Manager) GetGrpcSubscriptionReply() []ClientSubscriptionFullInfo {
 
 	return resp
 }
-
 
 // CloseAllClientConnections - unsubscribes all client subscriptions and closes all client ws connections
 func (f *Manager) CloseAllClientConnections() {
@@ -644,8 +677,12 @@ func (f *Manager) deliver(notification types.Notification, subs map[string]Clien
 				f.metricsExporter.PushIncrFeedNotificationDelivered(uint32(f.networkNum), string(notification.NotificationType()), string(clientSub.AccountID))
 			default:
 				if clientSub.unsubscribing.CompareAndSwap(false, true) {
-					f.log.Errorf("can't send %v to channel %v without blocking. Ignored hash %v and unsubscribing", clientSub.feedType, uid, notification.GetHash())
-					go f.unsubscribeFromFeed(uid)
+					f.log.WithFields(log.Fields{
+						"account_id":     clientSub.AccountID,
+						"remote_address": clientSub.RemoteAddress,
+					}).Errorf("can't send %v to channel %v without blocking (buffer %d full): slow consumer. Ignored hash %v and unsubscribing",
+						clientSub.feedType, uid, cap(clientSub.feed), notification.GetHash())
+					go f.evictSlowConsumer(uid)
 				}
 			}
 		}
@@ -738,6 +775,16 @@ func (f *Manager) sendErrorMsgToClient(errNotification ErrorNotification) {
 func (f *Manager) unsubscribeFromFeed(subscriptionID string) {
 	// running as go-routine since we are holding the lock. Closing the connection since we can't write
 	if err := f.Unsubscribe(subscriptionID, true, ""); err != nil {
+		f.log.Debugf("unable to Unsubscribe %v - %v", subscriptionID, err)
+	}
+}
+
+// evictSlowConsumer drops a subscriber whose notification channel is full and tells it why. The
+// reason matters where the subscription was registered without a connection to close:
+// without it the handler sees only a closed channel and the client a feed that silently stops.
+func (f *Manager) evictSlowConsumer(subscriptionID string) {
+	// running as go-routine since the caller holds the lock
+	if err := f.Unsubscribe(subscriptionID, true, SlowConsumerErrMsg); err != nil {
 		f.log.Debugf("unable to Unsubscribe %v - %v", subscriptionID, err)
 	}
 }

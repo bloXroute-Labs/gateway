@@ -37,7 +37,6 @@ func NewOutboundRelay(node connections.BxListener,
 		sameRegion)
 }
 
-
 // NewRelay should only be called from test cases or NewOutboundRelay. It allows specifying a particular connect function for the SSL socket. However, in essentially all usages this should not be necessary as any node will initiate a connection to the relay, and as such should just use the default connect function to open a new socket.
 func NewRelay(node connections.BxListener,
 	connect func() (connections.Socket, error), sslCerts *cert.SSLCerts, relayIP string, relayPort int64,

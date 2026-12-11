@@ -63,6 +63,15 @@ func (p *Peer) Log() *log.Entry {
 	return p.log
 }
 
+// SendCapability sends the legacy first frame for peers that still require it.
+// The negotiated version already comes from the devp2p handshake.
+func (p *Peer) SendCapability() error {
+	return p2p.Send(p.rw, BscCapMsg, &CapPacket{
+		ProtocolVersion: p.version,
+		Extra:           defaultExtra,
+	})
+}
+
 // Stop stops the peer's context, which will terminate any ongoing operations
 func (p *Peer) Stop() {
 	p.cancel()

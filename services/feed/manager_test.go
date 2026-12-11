@@ -398,3 +398,113 @@ func TestFullClientChannelUnsubscribesOnce(t *testing.T) {
 		return !f.SubscriptionExists(subscriptionID)
 	}, 5*time.Second, 5*time.Millisecond, "the dropped client must be unsubscribed")
 }
+
+// testRemoteAddress is the client address of the single-subscriber tests below.
+const testRemoteAddress = "10.0.0.1:1234"
+
+// A slow consumer must learn why its feed stopped: a subscription registered without a connection
+// has nothing for the manager to close, so the queued reason is the only signal the handler can
+// pass on.
+func TestSlowConsumerEvictionQueuesReason(t *testing.T) {
+	f := newTestManager(t, []bxtypes.FeedType{bxtypes.NewTxsFeed}, 1)
+
+	info, err := f.Subscribe(bxtypes.NewTxsFeed, bxtypes.WebSocketFeed, nil, types.ClientInfo{
+		AccountID:     "account-slow",
+		RemoteAddress: testRemoteAddress,
+	}, types.ReqOptions{}, false)
+	require.NoError(t, err)
+
+	for i := 0; i <= bxgateway.BxNotificationChannelSize; i++ {
+		f.fanOut(testNotification{feedType: bxtypes.NewTxsFeed, hash: "0xfill"})
+	}
+
+	require.Eventually(t, func() bool {
+		return !f.SubscriptionExists(info.SubscriptionID)
+	}, 5*time.Second, 5*time.Millisecond, "the slow consumer must be unsubscribed")
+
+	// drain the backlog: the channel must end closed, the way the handler sees it, after exactly
+	// the buffered notifications
+	drained := 0
+	for range info.FeedChan {
+		drained++
+	}
+	assert.Equal(t, bxgateway.BxNotificationChannelSize, drained)
+
+	errMsg, dropped := info.PendingErrMsg()
+	require.True(t, dropped, "the eviction must queue a reason")
+	assert.Equal(t, SlowConsumerErrMsg, errMsg)
+}
+
+// A client's own unsubscribe queues no reason, so the handler stays silent for it.
+func TestClientUnsubscribeQueuesNoReason(t *testing.T) {
+	f := newTestManager(t, []bxtypes.FeedType{bxtypes.NewTxsFeed}, 1)
+
+	info, err := f.Subscribe(bxtypes.NewTxsFeed, bxtypes.WebSocketFeed, nil, types.ClientInfo{
+		AccountID:     "account-0",
+		RemoteAddress: testRemoteAddress,
+	}, types.ReqOptions{}, false)
+	require.NoError(t, err)
+
+	require.NoError(t, f.Unsubscribe(info.SubscriptionID, false, ""))
+
+	_, ok := <-info.FeedChan
+	require.False(t, ok, "the feed channel must be closed")
+
+	_, dropped := info.PendingErrMsg()
+	assert.False(t, dropped)
+}
+
+// Unsubscribe must not block when the single-slot reason channel is already full.
+func TestUnsubscribeReasonDoesNotBlockWhenQueueFull(t *testing.T) {
+	f := newTestManager(t, []bxtypes.FeedType{bxtypes.NewTxsFeed}, 1)
+
+	info, err := f.Subscribe(bxtypes.NewTxsFeed, bxtypes.WebSocketFeed, nil, types.ClientInfo{
+		AccountID:     "account-0",
+		RemoteAddress: testRemoteAddress,
+	}, types.ReqOptions{}, false)
+	require.NoError(t, err)
+
+	info.ErrMsgChan <- "first"
+
+	done := make(chan struct{})
+	go func() {
+		_ = f.Unsubscribe(info.SubscriptionID, true, SlowConsumerErrMsg)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Unsubscribe blocked on a full reason channel")
+	}
+
+	errMsg, _ := info.PendingErrMsg()
+	assert.Equal(t, "first", errMsg, "the reason queued first is the one kept")
+}
+
+func TestWithClientChannelSize(t *testing.T) {
+	ctl := gomock.NewController(t)
+	sdn := mock.NewMockSDNHTTP(ctl)
+	sdn.EXPECT().NodeID().Return(bxtypes.NodeID("nodeID")).AnyTimes()
+
+	newManager := func(opts ...Option) *Manager {
+		return NewManager(sdn, services.NewNoOpSubscriptionServices(), sdnmessage.Account{},
+			statistics.NoStats{}, bxtypes.NetworkNum(5), true, &metrics.NoOpExporter{},
+			[]bxtypes.FeedType{bxtypes.NewTxsFeed}, 1, opts...)
+	}
+
+	for name, tc := range map[string]struct {
+		opts []Option
+		want int
+	}{
+		"default":        {want: bxgateway.BxNotificationChannelSize},
+		"custom":         {opts: []Option{WithClientChannelSize(3000)}, want: 3000},
+		"zero keeps":     {opts: []Option{WithClientChannelSize(0)}, want: bxgateway.BxNotificationChannelSize},
+		"negative keeps": {opts: []Option{WithClientChannelSize(-1)}, want: bxgateway.BxNotificationChannelSize},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, channel := subscribeTestClient(t, newManager(tc.opts...), bxtypes.NewTxsFeed, 0)
+			assert.Equal(t, tc.want, cap(channel))
+		})
+	}
+}

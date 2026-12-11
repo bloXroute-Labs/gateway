@@ -8,7 +8,6 @@ import (
 	"github.com/bloXroute-Labs/gateway/v2/types"
 )
 
-
 // ControlByteLen is the byte length of the control byte
 const ControlByteLen = 1
 
@@ -47,25 +46,25 @@ const BeaconMessageTypeLen = 4
 
 // Message type constants
 const (
-	HelloType     = "hello"
-	AckType       = "ack"
-	TxType        = "tx"
-	PingType      = "ping"
-	PongType      = "pong"
-	BroadcastType = "broadcast"
-	BlockTxsType  = "blocktxs"
-	TxCleanupType = "txclnup"
-	SyncTxsType   = "txtxs"
-	SyncReqType   = "txstart"
-	SyncDoneType  = "txdone"
+	HelloType                    = "hello"
+	AckType                      = "ack"
+	TxType                       = "tx"
+	PingType                     = "ping"
+	PongType                     = "pong"
+	BroadcastType                = "broadcast"
+	BlockTxsType                 = "blocktxs"
+	TxCleanupType                = "txclnup"
+	SyncTxsType                  = "txtxs"
+	SyncReqType                  = "txstart"
+	SyncDoneType                 = "txdone"
 	RefreshBlockchainNetworkType = "blkntwrk"
 	BlockConfirmationType        = "blkcnfrm"
-	TransactionsType        = "txs"
-	BDNPerformanceStatsType = "bdnstats"
-	ValidatorUpdatesType    = "validator"
-	MEVBundleType           = "mevbundle"
-	ErrorNotificationType   = "notify"
-	BeaconMessageType       = "beaconmsg"
+	TransactionsType             = "txs"
+	BDNPerformanceStatsType      = "bdnstats"
+	ValidatorUpdatesType         = "validator"
+	MEVBundleType                = "mevbundle"
+	ErrorNotificationType        = "notify"
+	BeaconMessageType            = "beaconmsg"
 )
 
 // SenderLen is the byte length of sender
@@ -107,10 +106,8 @@ const BundlesUpdatedProtocol = 51
 // BundleRefundProtocol is the minimum protocol version that supports bundle refund recipient address
 const BundleRefundProtocol = 48
 
-
 // BundlePriorityFeeRefundProtocol is the minimum protocol version that supports bundle priority fee refund
 const BundlePriorityFeeRefundProtocol = 45
-
 
 // AvoidMixedBundleProtocol is the minimum protocol version that supports avoiding mixed bundles
 const AvoidMixedBundleProtocol = 43

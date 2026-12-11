@@ -85,11 +85,13 @@ func Handle(backend Backend, peer *Peer) error {
 type msgHandler func(backend Backend, msg Decoder, peer *Peer) error
 
 var handleBSC1 = map[uint64]msgHandler{
-	VotesMsg: handleVotes,
+	BscCapMsg: ignoreMessage, // Legacy capability packets are optional.
+	VotesMsg:  ignoreMessage,
 }
 
 var handleBSC2 = map[uint64]msgHandler{
-	VotesMsg:            handleVotes,
+	BscCapMsg:           ignoreMessage,
+	VotesMsg:            ignoreMessage,
 	GetBlocksByRangeMsg: handleGetBlocksByRange,
 	BlocksByRangeMsg:    handleBlocksByRange,
 }
@@ -125,7 +127,7 @@ func handleMessage(backend Backend, peer *Peer) error {
 	return fmt.Errorf("%w: %v", errInvalidMsgCode, msg.Code)
 }
 
-func handleVotes(Backend, Decoder, *Peer) error {
+func ignoreMessage(Backend, Decoder, *Peer) error {
 	return nil
 }
 
